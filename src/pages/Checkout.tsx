@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle, Truck, Wallet, CreditCard, ArrowRight, X, UserCheck, Loader2, UserPlus, LogIn } from 'lucide-react';
+import { CheckCircle, Truck, Wallet, CreditCard, ArrowRight, X, UserCheck, Loader2, UserPlus, LogIn, MapPin } from 'lucide-react';
 import { useCartStore } from '../store/useCartStore';
 import { useCatalogStore } from '../store/useCatalogStore';
 import { useCustomerAuthStore, type CustomerSession } from '../store/useCustomerAuthStore';
@@ -9,6 +9,7 @@ import { COLOMBIA_DATA } from '../data/colombia';
 
 import { API } from '../config/api';
 import { SHIPPING_CARRIERS } from '../config/carriers';
+import { isLocalDelivery } from '../config/shipping';
 import CarrierLogo from '../components/CarrierLogo';
 import { DELIVERY } from '../config/site';
 import { trackBeginCheckout, trackPurchase, savePendingPurchase, type AnalyticsItem } from '../lib/analytics';
@@ -28,6 +29,12 @@ interface PlacedOrder {
   total: number;
   items: { productName: string; productCode: string; quantity: number; unitPrice: number; subtotal: number }[];
 }
+
+const PAYMENT_OPTIONS = [
+  { value: 'dlocal',       Icon: CreditCard, label: 'Pago en línea',       sub: 'Tarjeta débito o crédito, PSE y otros medios, con dLocal Go', localOnly: false },
+  { value: 'sistecredito', Icon: Wallet,     label: 'Sistecredito',        sub: 'Paga a cuotas sin interés (sujeto a aprobación)',              localOnly: false },
+  { value: 'cod',          Icon: Truck,      label: 'Pago contra entrega', sub: 'Paga en efectivo al recibir tu pedido en Armenia',            localOnly: true  },
+] as const;
 
 const LETTERS_ONLY = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
 const DIGITS_ONLY  = /^\d+$/;
@@ -109,8 +116,10 @@ export default function Checkout() {
   const [paymentMsg,   setPaymentMsg]   = useState('');   // mensaje durante el flujo de pago (Sistecredito / dLocal Go)
 
   const shippingThreshold   = 300000;
-  const isLocalFreeShipping = department === 'Quindío' && city === 'Armenia';
-  const shipping = (subtotal >= shippingThreshold || isLocalFreeShipping) ? 0 : 15000;
+  // Armenia: entrega local gratis, sin transportadora y con opción de pago contra entrega.
+  const isLocal  = isLocalDelivery(department, city);
+  const shipping = (subtotal >= shippingThreshold || isLocal) ? 0 : 15000;
+  const paymentOptions = PAYMENT_OPTIONS.filter(o => isLocal || !o.localOnly);
   const total    = subtotal + shipping;
   const missingForFreeShipping = Math.max(0, shippingThreshold - subtotal);
 
@@ -134,6 +143,13 @@ export default function Checkout() {
     return dept ? dept.cities : [];
   }, [department]);
 
+  /** Al cambiar la ubicación, el pago contra entrega deja de valer si ya no es Armenia. */
+  function changeLocation(nextDepartment: string, nextCity: string) {
+    setDepartment(nextDepartment);
+    setCity(nextCity);
+    if (payment === 'cod' && !isLocalDelivery(nextDepartment, nextCity)) setPayment('dlocal');
+  }
+
   function validate(): boolean {
     const e: Record<string, string> = {};
     if (!nombre.trim())                          e.nombre    = 'El nombre es requerido.';
@@ -146,7 +162,7 @@ export default function Checkout() {
     if (!direccion.trim())                       e.direccion = 'La dirección es requerida.';
     if (!department)                             e.department = 'Selecciona un departamento.';
     if (!city)                                   e.city      = 'Selecciona una ciudad.';
-    if (!carrier)                                e.carrier   = 'Elige con qué transportadora quieres tu envío.';
+    if (!isLocal && !carrier)                    e.carrier   = 'Elige con qué transportadora quieres tu envío.';
     if (!acceptTerms)                            e.terms     = 'Debes aceptar los Términos y condiciones para continuar.';
 
     if (payment === 'sistecredito') {
@@ -201,7 +217,7 @@ export default function Checkout() {
         customerAddress:    direccion.trim(),
         customerCity:       city,
         customerDepartment: department,
-        carrier,
+        carrier:            isLocal ? '' : carrier,
         notes:              notes.trim(),
         shipping,
         paymentMethod:      payment,
@@ -391,9 +407,13 @@ export default function Checkout() {
                 <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-brand-muted mb-1">Dirección de envío</span>
                 <span className="text-[13.5px] text-brand-charcoal-dark">{placedOrder.customerAddress}</span>
                 <span className="text-[13.5px] text-brand-charcoal-light">{placedOrder.customerCity}, {placedOrder.customerDepartment}</span>
-                {placedOrder.carrier && (
+                {placedOrder.carrier ? (
                   <span className="flex items-center gap-1.5 text-[13.5px] text-brand-charcoal-dark">
                     <Truck className="w-3.5 h-3.5 text-brand-charcoal-light" /> Envío por <b>{placedOrder.carrier}</b>
+                  </span>
+                ) : isLocalDelivery(placedOrder.customerDepartment, placedOrder.customerCity) && (
+                  <span className="flex items-center gap-1.5 text-[13.5px] text-brand-charcoal-dark">
+                    <MapPin className="w-3.5 h-3.5 text-brand-charcoal-light" /> <b>Entrega local</b>
                   </span>
                 )}
                 {placedOrder.notes && <span className="text-[12.5px] text-brand-muted italic">{placedOrder.notes}</span>}
@@ -552,7 +572,7 @@ export default function Checkout() {
                   <label className={labelCls}>Departamento</label>
                   <select
                     value={department}
-                    onChange={e => { setDepartment(e.target.value); setCity(''); }}
+                    onChange={e => changeLocation(e.target.value, '')}
                     className={fieldCls('department')}
                   >
                     <option value="">Selecciona tu departamento</option>
@@ -567,7 +587,7 @@ export default function Checkout() {
                   <select
                     disabled={!department}
                     value={city}
-                    onChange={e => setCity(e.target.value)}
+                    onChange={e => changeLocation(department, e.target.value)}
                     className={fieldCls('city') + ' disabled:bg-white disabled:text-brand-muted'}
                   >
                     <option value="">Selecciona tu municipio</option>
@@ -577,6 +597,17 @@ export default function Checkout() {
                   </select>
                   {errors.city && <p className="text-brand-copper-dark text-[12.5px] mt-1.5">{errors.city}</p>}
                 </div>
+                {isLocal ? (
+                <div className="md:col-span-2 flex items-start gap-3 p-4 border border-brand-line bg-white">
+                  <MapPin className="w-4 h-4 mt-0.5 shrink-0 text-brand-charcoal-light" />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-display font-bold text-[14.5px] text-brand-charcoal-dark">Entrega local en Armenia</span>
+                    <span className="text-[12.5px] text-brand-charcoal-light leading-snug">
+                      Te lo llevamos nosotros, sin transportadora y con envío gratis. Puedes pagar contra entrega.
+                    </span>
+                  </div>
+                </div>
+                ) : (
                 <fieldset className="md:col-span-2" aria-describedby={errors.carrier ? 'carrier-error' : undefined}>
                   <legend className={labelCls}>¿Con qué transportadora quieres tu envío?</legend>
                   <div className="grid sm:grid-cols-2 gap-4">
@@ -601,6 +632,7 @@ export default function Checkout() {
                   </div>
                   {errors.carrier && <p id="carrier-error" className="text-brand-copper-dark text-[12.5px] mt-1.5">{errors.carrier}</p>}
                 </fieldset>
+                )}
                 <div className="md:col-span-2">
                   <label className={labelCls}>Notas del pedido (opcional)</label>
                   <textarea
@@ -619,11 +651,7 @@ export default function Checkout() {
                 Método de pago
               </h2>
               <div className="grid sm:grid-cols-2 gap-4">
-                {[
-                  { value: 'dlocal',       Icon: CreditCard, label: 'Pago en línea', sub: 'Tarjeta débito o crédito, PSE y otros medios, con dLocal Go' },
-                  { value: 'sistecredito', Icon: Wallet, label: 'Sistecredito', sub: 'Paga a cuotas sin interés (sujeto a aprobación)' },
-                  { value: 'cod',          Icon: Truck,  label: 'Pago contra entrega', sub: 'Paga en efectivo al recibir tu pedido' },
-                ].map(({ value, Icon, label, sub }) => (
+                {paymentOptions.map(({ value, Icon, label, sub }) => (
                   <label key={value} className={`flex items-start gap-3 p-4 border cursor-pointer transition-colors ${payment === value ? 'border-brand-charcoal-dark border-2 bg-white' : 'border-brand-line hover:bg-white'}`}>
                     <input type="radio" name="payment" value={value} checked={payment === value} onChange={() => setPayment(value)} className="mt-1 w-4 h-4 accent-[#1c1a16]" />
                     <div className="flex flex-col gap-1">
