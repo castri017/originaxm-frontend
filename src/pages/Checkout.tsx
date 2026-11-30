@@ -650,7 +650,7 @@ export default function Checkout() {
               <h2 className="font-display font-extrabold text-[22px] tracking-[-0.02em] text-brand-charcoal-dark pb-3 border-b border-brand-line">
                 Método de pago
               </h2>
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className={`grid gap-4 ${paymentOptions.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                 {paymentOptions.map(({ value, Icon, label, sub }) => (
                   <label key={value} className={`flex items-start gap-3 p-4 border cursor-pointer transition-colors ${payment === value ? 'border-brand-charcoal-dark border-2 bg-white' : 'border-brand-line hover:bg-white'}`}>
                     <input type="radio" name="payment" value={value} checked={payment === value} onChange={() => setPayment(value)} className="mt-1 w-4 h-4 accent-[#1c1a16]" />
