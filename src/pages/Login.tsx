@@ -39,7 +39,7 @@ export default function Login() {
     if (!regUsername.trim())                e.regUsername = 'El usuario es requerido.';
     else if (regUsername.trim().length < 3) e.regUsername = 'Mínimo 3 caracteres.';
     if (!regPassword)                       e.regPassword = 'La contraseña es requerida.';
-    else if (regPassword.length < 6)        e.regPassword = 'Mínimo 6 caracteres.';
+    else if (regPassword.length < 8)        e.regPassword = 'Mínimo 8 caracteres.';
     if (!firstName.trim())                  e.firstName   = 'El nombre es requerido.';
     if (!lastName.trim())                   e.lastName    = 'Los apellidos son requeridos.';
     if (!phone.trim())                      e.phone       = 'El teléfono es requerido.';
@@ -242,7 +242,7 @@ export default function Login() {
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                     <input type={showPass ? 'text' : 'password'} value={regPassword} onChange={e => setRegPassword(e.target.value)}
-                      placeholder="Mínimo 6 caracteres"
+                      placeholder="Mínimo 8 caracteres"
                       className={`w-full pl-9 pr-10 py-3 border rounded-sm text-base focus:outline-none focus:ring-1 focus:ring-black ${fieldErrors.regPassword ? 'border-red-400' : 'border-gray-200'}`} />
                     <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black">
                       {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

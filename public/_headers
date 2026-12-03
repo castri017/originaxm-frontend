@@ -1,0 +1,16 @@
+# Cabeceras de seguridad que Cloudflare agrega a todas las respuestas del sitio.
+#
+# La Content-Security-Policy va en modo Report-Only: el navegador avisa en la consola lo que
+# bloquearía, pero no bloquea nada. Cuando la consola de producción quede limpia (tienda,
+# checkout, login con Google, GA, TikTok y el admin), cambiar el nombre de la cabecera a
+# Content-Security-Policy para que se aplique.
+# Si se agrega un servicio externo nuevo (otro script, otra API, otro CDN de imágenes),
+# hay que sumarlo aquí.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://www.googletagmanager.com https://analytics.tiktok.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://originaxm-api.onrender.com https://accounts.google.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.tiktok.com https://*.tiktokw.us; frame-src https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
