@@ -1,20 +1,24 @@
 import { useState } from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
 import { carteraApi } from './api';
 import { dayOf, formatDay, money } from './format';
 import { inputClass, labelClass, parseMoney, primaryButton } from './styles';
-import type { CashAccount } from './types';
+import VerifyDeleteModal from './VerifyDeleteModal';
+import type { CashAccount, CashMovement } from './types';
 
 interface Props {
   account: CashAccount | null;
   onSaved: (account: CashAccount) => void;
+  /** Tras eliminar un abono o un recaudo desde la lista, para recargar la cartera. */
+  onRecordDeleted: (message: string) => void;
 }
 
 /**
  * Cuenta Nequi: desde la fecha de corte, resta cada compra en Amazon más su 4×1000 y suma los abonos
  * que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
  */
-export default function NequiPanel({ account, onSaved }: Props) {
+export default function NequiPanel({ account, onSaved, onRecordDeleted }: Props) {
+  const [deleting, setDeleting] = useState<CashMovement | null>(null);
   const [initial, setInitial] = useState(account ? String(account.initialBalance) : '');
   const [startDate, setStartDate] = useState(dayOf(account?.startDate) ?? '');
   const [saving, setSaving] = useState(false);
@@ -95,11 +99,36 @@ export default function NequiPanel({ account, onSaved }: Props) {
                 <span className="w-16 text-xs font-bold text-gray-500 uppercase">{m.kind === 'Interes' ? 'Interés' : m.kind}</span>
                 <span className="flex-1 truncate text-gray-700">{m.description}</span>
                 <span className={`font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(m.amount)}</span>
+                <span className="w-8 flex justify-end">
+                  {(m.kind === 'Abono' || m.kind === 'Interes') && m.recordId && m.parentId ? (
+                    <button onClick={() => setDeleting(m)} aria-label={`Eliminar ${m.kind === 'Interes' ? 'recaudo de interés' : 'abono'}: ${m.description}`}
+                      title="Eliminar" className="p-1.5 text-gray-300 hover:text-red-600 rounded-sm hover:bg-red-50 transition-colors">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  ) : (m.kind === 'Compra' || m.kind === 'GMF') ? (
+                    <span title="Sale de una venta: para quitarlo, elimina la venta en la pestaña Ventas" className="text-[10px] text-gray-300 cursor-help">venta</span>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>
         )}
       </div>
+
+      {deleting && (
+        <VerifyDeleteModal
+          title={deleting.kind === 'Interes' ? 'Eliminar recaudo de interés' : 'Eliminar abono'}
+          description={`Se eliminará ${deleting.kind === 'Interes' ? 'el recaudo' : 'el abono'} de ${money(deleting.amount)} del ${formatDay(deleting.date)} (${deleting.description}). ${deleting.kind === 'Interes' ? 'El préstamo vuelve a quedar con ese interés pendiente.' : 'La venta vuelve a quedar con ese saldo por cobrar.'}`}
+          onConfirm={async code => {
+            if (deleting.kind === 'Interes') await carteraApi.deleteLoanPayment(deleting.parentId!, deleting.recordId!, code);
+            else await carteraApi.deletePayment(deleting.parentId!, deleting.recordId!, code);
+            const kind = deleting.kind === 'Interes' ? 'Recaudo' : 'Abono';
+            setDeleting(null);
+            onRecordDeleted(`${kind} de ${money(deleting.amount)} eliminado.`);
+          }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
   );
 }

@@ -406,7 +406,8 @@ export default function CarteraAdmin() {
 
       {tab === 'dlocal' && <DLocalPanel key={dlocal ? 'loaded' : 'loading'} account={dlocal} onSaved={a => { setDlocal(a); flash('Cuenta dLocal Go actualizada.'); }} />}
 
-      {tab === 'nequi' && <NequiPanel key={nequi ? 'loaded' : 'loading'} account={nequi} onSaved={a => { setNequi(a); flash('Cuenta Nequi actualizada.'); }} />}
+      {tab === 'nequi' && <NequiPanel key={nequi ? 'loaded' : 'loading'} account={nequi} onSaved={a => { setNequi(a); flash('Cuenta Nequi actualizada.'); }}
+        onRecordDeleted={message => { flash(message); reload(); }} />}
 
       {tab === 'importar' && (
         <ImportPanel products={products} existingSales={sales.length}

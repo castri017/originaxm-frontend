@@ -92,6 +92,10 @@ export interface CashMovement {
   kind: 'Compra' | 'GMF' | 'Abono' | 'Interes';
   description: string;
   amount: number;
+  /** Abono o recaudo que produjo el movimiento (para eliminarlo). Vacío en compras y 4×1000. */
+  recordId?: string | null;
+  /** Venta (abonos, compras, 4×1000) o préstamo (intereses) al que pertenece. */
+  parentId?: string | null;
 }
 
 export interface CashAccount {
