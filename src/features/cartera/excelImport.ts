@@ -31,10 +31,10 @@ const COLUMNS = {
   customer:      ['cliente'],
   product:       ['producto', 'descripcion', 'descripción'],
   type:          ['tipo'],
-  selling:       ['valor venta', 'precio venta', 'precio de venta', 'venta'],
+  selling:       ['valor venta', 'valor de venta', 'precio venta', 'precio de venta', 'venta'],
   balance:       ['saldo pendiente', 'saldo'],
-  purchase:      ['valor compra', 'precio compra', 'precio de compra', 'compra'],
-  paid:          ['abonado', 'abono', 'abonos'],
+  purchase:      ['valor compra', 'valor de compra', 'precio compra', 'precio de compra', 'costo', 'compra'],
+  paid:          ['abonado', 'abono', 'abonos', 'pagado'],
   purchaseDate:  ['fecha compra', 'fecha de compra'],
   notes:         ['notas', 'nota', 'observaciones'],
 } as const;
@@ -138,6 +138,8 @@ export function parseCarteraSheet(rows: Cell[][]): ParsedSheet {
     let type: SaleType = parseType(get(row, 'type'))
       ?? (customerIsReturn ? 'Devolucion' : purchase === 0 ? 'Bono' : 'Normal');
     if (customerIsReturn) type = 'Devolucion';
+    // Compra en 0 = se compró con bono de Amazon, aunque la columna Tipo diga "Normal".
+    else if (type === 'Normal' && purchase === 0) type = 'Bono';
 
     const sistecredito = isSistecredito(get(row, 'balance')) || isSistecredito(get(row, 'paid'));
     const collectionMethod: CollectionMethod = sistecredito ? 'Sistecredito' : 'Abonos';
@@ -164,6 +166,10 @@ export function parseCarteraSheet(rows: Cell[][]): ParsedSheet {
       warnings.push('Tiene abonos pero no tiene cliente: se importa sin vender y sin abonos.');
     }
     if (selling === null) warnings.push('Sin valor de venta.');
+    // Valores como "$ 190,00" suelen ser miles escritos como texto: 190 pesos no es un precio real.
+    if ((selling !== null && selling > 0 && selling < 1000) || (purchase !== null && purchase > 0 && purchase < 1000)) {
+      warnings.push(`Valores muy bajos (venta ${sellingPrice.toLocaleString('es-CO')}, compra ${(purchase ?? 0).toLocaleString('es-CO')}): ¿están en miles? Escríbelos completos, por ejemplo 190000.`);
+    }
     if (purchase === null) warnings.push('Sin valor de compra.');
 
     const purchaseDate = toIsoDay(get(row, 'purchaseDate'));

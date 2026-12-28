@@ -49,7 +49,7 @@ export default function ImportPanel({ products, existingSales, onImported }: Pro
           try { return { name: s.sheet, result: parseCarteraSheet(s.data) }; } catch { return null; }
         })
         .find(p => p && p.result.rows.length > 0);
-      if (!parsed) throw new Error('No encontré una hoja con ventas. Debe tener las columnas "Producto", "Valor venta" y "Valor compra".');
+      if (!parsed) throw new Error('No encontré una hoja con ventas. Debe tener las columnas "Producto", "Valor venta" y "Valor compra" (sirve la plantilla de Cartera).');
 
       setSheetName(parsed.name);
       setMissing(parsed.result.missingColumns);
@@ -73,6 +73,8 @@ export default function ImportPanel({ products, existingSales, onImported }: Pro
     setRows(prev => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
 
   const included = rows.filter(r => r.include);
+  // Precios de menos de $1.000 casi siempre son miles escritos como texto ("$ 190,00"): no se importan así.
+  const tinyRows = included.filter(r => (r.sellingPrice > 0 && r.sellingPrice < 1000) || (r.purchasePrice > 0 && r.purchasePrice < 1000));
   const summary = useMemo(() => {
     const sold = included.filter(r => r.customerName && r.type !== 'Devolucion');
     return {
@@ -227,8 +229,18 @@ export default function ImportPanel({ products, existingSales, onImported }: Pro
             </table>
           </div>
 
+          {tinyRows.length > 0 && (
+            <p role="alert" className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-100 rounded-sm px-4 py-2.5">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>
+                {tinyRows.length} fila{tinyRows.length !== 1 ? 's tienen' : ' tiene'} precios de menos de $1.000 (filas {tinyRows.slice(0, 8).map(r => r.excelRow).join(', ')}{tinyRows.length > 8 ? '…' : ''}).
+                Parece que en el Excel están en miles y como texto, por ejemplo "$ 190,00" en vez de 190000. Corrígelos en el archivo como números completos y vuelve a cargarlo, o desmarca esas filas.
+              </span>
+            </p>
+          )}
+
           <div className="flex justify-end">
-            <button onClick={handleImport} disabled={importing || included.length === 0} className={primaryButton}>
+            <button onClick={handleImport} disabled={importing || included.length === 0 || tinyRows.length > 0} className={primaryButton}>
               {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               Importar {included.length} filas
             </button>
