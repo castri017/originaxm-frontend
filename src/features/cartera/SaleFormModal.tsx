@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2, UserPlus } from 'lucide-react';
 import { carteraApi } from './api';
 import { dayOf, money, todayInColombia } from './format';
+import NewCustomerPanel from './NewCustomerPanel';
+import ProductField from './ProductField';
 import { inputClass, labelClass, parseMoney, primaryButton, SALE_TYPE_LABEL } from './styles';
 import { Modal } from './ui';
 import type {
@@ -15,16 +17,20 @@ interface Props {
   products: CatalogProductOption[];
   registeredCustomers: RegisteredCustomer[];
   knownCustomerNames: string[];          // nombres ya usados en la cartera, para sugerirlos
+  onCustomerCreated: (customer: RegisteredCustomer) => void;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const customerLabel = (c: RegisteredCustomer) => c.fullName || `${c.firstName} ${c.lastName}`.trim();
 
-export default function SaleFormModal({ sale, mode = 'sale', products, registeredCustomers, knownCustomerNames, onClose, onSaved }: Props) {
+export default function SaleFormModal({ sale, mode = 'sale', products, registeredCustomers, knownCustomerNames, onCustomerCreated, onClose, onSaved }: Props) {
   const purchaseOnly = mode === 'purchase';
   const [productText, setProductText] = useState(sale?.productName ?? '');
+  const [productId, setProductId] = useState(sale?.productId ?? null);
   const [customerText, setCustomerText] = useState(sale?.customerName ?? '');
+  const [customerId, setCustomerId] = useState(sale?.customerId ?? null);
+  const [addingCustomer, setAddingCustomer] = useState(false);
   const [type, setType] = useState<SaleType>(sale?.type ?? 'Normal');
   const [collection, setCollection] = useState<CollectionMethod>(sale?.collectionMethod ?? 'Abonos');
   const [voucher, setVoucher] = useState<VoucherStatus>(sale?.voucherStatus ?? 'Pendiente');
@@ -36,14 +42,14 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  // Producto: si el texto coincide con uno del catálogo, se guarda relacionado; si no, como texto libre.
+  // Producto: el elegido en las miniaturas (por id, porque puede haber nombres repetidos). Si el texto coincide con uno del catálogo, se guarda relacionado; si no, como texto libre.
   const matchedProduct = useMemo(
-    () => products.find(p => p.name.trim().toLowerCase() === productText.trim().toLowerCase()) ?? null,
-    [products, productText]);
+    () => products.find(p => p.id === productId) ?? products.find(p => p.name.trim().toLowerCase() === productText.trim().toLowerCase()) ?? null,
+    [products, productId, productText]);
   // Cliente: igual, contra los clientes registrados en la tienda.
   const matchedCustomer = useMemo(
-    () => registeredCustomers.find(c => customerLabel(c).toLowerCase() === customerText.trim().toLowerCase()) ?? null,
-    [registeredCustomers, customerText]);
+    () => registeredCustomers.find(c => c.id === customerId) ?? registeredCustomers.find(c => customerLabel(c).toLowerCase() === customerText.trim().toLowerCase()) ?? null,
+    [registeredCustomers, customerId, customerText]);
 
   const sold = !purchaseOnly && customerText.trim().length > 0;
   const buy = type === 'Bono' ? 0 : parseMoney(purchasePrice);
@@ -52,6 +58,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!productText.trim()) { setError('Indica el producto.'); return; }
+    if (addingCustomer) { setError('Guarda el nuevo cliente o cancélalo antes de registrar la venta.'); return; }
     if (!purchaseOnly && !sale && !customerText.trim()) { setError('Indica el cliente. Si aún no lo vendes, usa "Registrar compra".'); return; }
     if (!purchaseOnly && sold && type !== 'Devolucion' && sell <= 0) { setError('Indica el valor de venta.'); return; }
     if (purchaseOnly && type !== 'Bono' && buy <= 0) { setError('Indica el valor de compra.'); return; }
@@ -87,22 +94,35 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   return (
     <Modal title={purchaseOnly ? 'Registrar compra' : sale ? 'Editar venta' : 'Nueva venta'} onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div>
-          <label className={labelClass} htmlFor="cartera-product">Producto *</label>
-          <input id="cartera-product" list="cartera-products" value={productText} onChange={e => setProductText(e.target.value)}
-            className={inputClass} placeholder="Escribe o elige del catálogo" autoComplete="off" />
-          <datalist id="cartera-products">
-            {products.map(p => <option key={p.id} value={p.name} />)}
-          </datalist>
-          <p className="text-xs text-gray-400 mt-1">
-            {matchedProduct ? 'Relacionado con el producto del catálogo.' : productText.trim() ? 'Se guardará como producto escrito a mano.' : ''}
-          </p>
-        </div>
+        <ProductField products={products} selected={matchedProduct} text={productText}
+          onSelect={p => { setProductId(p.id); setProductText(p.name); }}
+          onTextChange={text => { setProductId(null); setProductText(text); }} />
 
-        {!purchaseOnly && (
+        {!purchaseOnly && addingCustomer && (
+          <NewCustomerPanel
+            initialName={matchedCustomer ? '' : customerText}
+            registeredCustomers={registeredCustomers}
+            knownCustomerNames={knownCustomerNames}
+            onCancel={() => { setAddingCustomer(false); setError(''); }}
+            onCreated={c => {
+              onCustomerCreated(c);
+              setCustomerId(c.id);
+              setCustomerText(customerLabel(c));
+              setAddingCustomer(false);
+              setError('');
+            }}
+          />
+        )}
+
+        {!purchaseOnly && !addingCustomer && (
         <div>
-          <label className={labelClass} htmlFor="cartera-customer">Cliente{sale ? '' : ' *'}</label>
-          <input id="cartera-customer" list="cartera-customers" value={customerText} onChange={e => setCustomerText(e.target.value)}
+          <div className="flex items-center justify-between mb-1.5">
+            <label className={labelClass.replace(' mb-1.5', '')} htmlFor="cartera-customer">Cliente{sale ? '' : ' *'}</label>
+            <button type="button" onClick={() => setAddingCustomer(true)} className="flex items-center gap-1 text-xs font-bold hover:underline">
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" /> Nuevo cliente
+            </button>
+          </div>
+          <input id="cartera-customer" list="cartera-customers" value={customerText} onChange={e => { setCustomerId(null); setCustomerText(e.target.value); }}
             className={inputClass} placeholder={sale ? 'Vacío = sin vender' : 'Escribe el nombre o elige un cliente registrado'} autoComplete="off" />
           <datalist id="cartera-customers">
             {registeredCustomers.map(c => <option key={c.id} value={customerLabel(c)}>Registrado</option>)}

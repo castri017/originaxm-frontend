@@ -84,4 +84,6 @@ export const carteraApi = {
 
   catalogProducts: () => getJson<CatalogProductOption[]>(`${API}/api/products`, 'No se pudieron cargar los productos.'),
   registeredCustomers: () => getJson<RegisteredCustomer[]>(`${API}/api/customers`, 'No se pudieron cargar los clientes.'),
+  createCustomer: (input: { firstName: string; lastName: string; phone: string; email: string }) =>
+    sendJson<RegisteredCustomer>(`${API}/api/customers`, 'POST', { ...input, address: '', city: '', notes: '' }, 'No se pudo registrar el cliente.'),
 };

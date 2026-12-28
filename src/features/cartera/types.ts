@@ -183,6 +183,8 @@ export interface CatalogProductOption {
   id: string;
   name: string;
   productCode?: string;
+  images?: string[];
+  sellingPrice?: number;
 }
 
 /** Cliente registrado en la tienda. */
