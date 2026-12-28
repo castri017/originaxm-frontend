@@ -184,7 +184,6 @@ export interface CatalogProductOption {
   name: string;
   productCode?: string;
   images?: string[];
-  sellingPrice?: number;
 }
 
 /** Cliente registrado en la tienda. */

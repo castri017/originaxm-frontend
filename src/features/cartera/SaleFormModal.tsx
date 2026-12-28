@@ -11,8 +11,8 @@ import type {
 } from './types';
 
 interface Props {
-  sale: CreditSaleDetail | null;         // null = nueva
-  /** "purchase": solo la compra del termo (queda sin vender). "sale": compra y venta a la vez, o editar. */
+  sale: CreditSaleDetail | null;         // null = compra nueva
+  /** "purchase": solo la compra del termo (queda sin vender). "sale": editar. Las ventas nuevas van en NewSaleModal. */
   mode?: 'sale' | 'purchase';
   products: CatalogProductOption[];
   registeredCustomers: RegisteredCustomer[];
@@ -58,8 +58,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!productText.trim()) { setError('Indica el producto.'); return; }
-    if (addingCustomer) { setError('Guarda el nuevo cliente o cancélalo antes de registrar la venta.'); return; }
-    if (!purchaseOnly && !sale && !customerText.trim()) { setError('Indica el cliente. Si aún no lo vendes, usa "Registrar compra".'); return; }
+    if (addingCustomer) { setError('Guarda el nuevo cliente o cancélalo antes de guardar la venta.'); return; }
     if (!purchaseOnly && sold && type !== 'Devolucion' && sell <= 0) { setError('Indica el valor de venta.'); return; }
     if (purchaseOnly && type !== 'Bono' && buy <= 0) { setError('Indica el valor de compra.'); return; }
 
@@ -92,7 +91,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   };
 
   return (
-    <Modal title={purchaseOnly ? 'Registrar compra' : sale ? 'Editar venta' : 'Nueva venta'} onClose={onClose} busy={saving}>
+    <Modal title={purchaseOnly ? 'Registrar compra' : 'Editar venta'} onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <ProductField products={products} selected={matchedProduct} text={productText}
           onSelect={p => { setProductId(p.id); setProductText(p.name); }}
@@ -117,13 +116,13 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
         {!purchaseOnly && !addingCustomer && (
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className={labelClass.replace(' mb-1.5', '')} htmlFor="cartera-customer">Cliente{sale ? '' : ' *'}</label>
+            <label className={labelClass.replace(' mb-1.5', '')} htmlFor="cartera-customer">Cliente</label>
             <button type="button" onClick={() => setAddingCustomer(true)} className="flex items-center gap-1 text-xs font-bold hover:underline">
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" /> Nuevo cliente
             </button>
           </div>
           <input id="cartera-customer" list="cartera-customers" value={customerText} onChange={e => { setCustomerId(null); setCustomerText(e.target.value); }}
-            className={inputClass} placeholder={sale ? 'Vacío = sin vender' : 'Escribe el nombre o elige un cliente registrado'} autoComplete="off" />
+            className={inputClass} placeholder="Vacío = sin vender" autoComplete="off" />
           <datalist id="cartera-customers">
             {registeredCustomers.map(c => <option key={c.id} value={customerLabel(c)}>Registrado</option>)}
             {knownCustomerNames
@@ -212,7 +211,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
 
         <div className="flex justify-end pt-2">
           <button type="submit" disabled={saving} className={primaryButton}>
-            {saving && <Loader2 className="w-4 h-4 animate-spin" />} {purchaseOnly ? 'Registrar compra' : sale ? 'Guardar cambios' : 'Registrar venta'}
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />} {purchaseOnly ? 'Registrar compra' : 'Guardar cambios'}
           </button>
         </div>
       </form>

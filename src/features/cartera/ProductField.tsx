@@ -1,78 +1,84 @@
-import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
-import { money, normalize } from './format';
-import { inputClass, labelClass, secondaryButton } from './styles';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { normalize } from './format';
+import { labelClass } from './styles';
 import { ProductThumb } from './ui';
 import type { CatalogProductOption } from './types';
 
 interface Props {
   products: CatalogProductOption[];
-  /** Producto del catálogo elegido, o null si no hay o se escribe a mano. */
+  /** Producto del catálogo elegido, o null si no hay o está escrito a mano. */
   selected: CatalogProductOption | null;
+  /** Nombre escrito a mano cuando no hay producto del catálogo. */
   text: string;
   onSelect: (product: CatalogProductOption) => void;
   onTextChange: (text: string) => void;
 }
 
-/** Elige el producto en una cuadrícula de miniaturas. El buscador también sirve para escribir uno que no está en el catálogo. */
+/** Lista desplegable del catálogo con la miniatura de cada producto. El buscador permite usar uno que no está en el catálogo. */
 export default function ProductField({ products, selected, text, onSelect, onTextChange }: Props) {
-  // Tras elegir o cambiar, el foco pasa al control que reemplaza al anterior; al abrir la ventana no se mueve.
-  const [interacted, setInteracted] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const boxRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
 
   const visible = useMemo(() => {
-    const words = normalize(text).split(/\s+/).filter(Boolean);
+    const words = normalize(query).split(/\s+/).filter(Boolean);
     return products
       .filter(p => {
         const haystack = normalize(`${p.name} ${p.productCode ?? ''}`);
         return words.every(w => haystack.includes(w));
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  }, [products, text]);
+  }, [products, query]);
 
-  if (selected) {
-    return (
-      <div>
-        <p className={labelClass}>Producto *</p>
-        <div className="flex items-center gap-3 border border-gray-200 rounded-sm px-3 py-2.5">
-          <ProductThumb src={selected.images?.[0] ?? ''} alt="" size="lg" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold">{selected.name}</p>
-            {!!selected.sellingPrice && <p className="text-xs text-gray-500">Precio en la tienda: {money(selected.sellingPrice)}</p>}
-          </div>
-          <button type="button" autoFocus={interacted} onClick={() => { setInteracted(true); onTextChange(''); }}
-            aria-label={`Cambiar producto: ${selected.name}`} className={secondaryButton}>Cambiar</button>
-        </div>
-      </div>
-    );
-  }
+  const close = () => { setOpen(false); setQuery(''); buttonRef.current?.focus(); };
+  const typed = query.trim();
+  const name = selected?.name ?? text;
 
   return (
-    <div>
-      <label className={labelClass} htmlFor="cartera-product">Producto *</label>
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-        <input id="cartera-product" value={text} onChange={e => onTextChange(e.target.value)} autoFocus={interacted}
-          className={`${inputClass} pl-9`} placeholder="Busca en el catálogo o escribe otro producto" autoComplete="off" />
-      </div>
-      {visible.length > 0 && (
-        <ul aria-label="Productos del catálogo"
-          className="mt-2 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-64 overflow-y-auto border border-gray-100 rounded-sm p-2">
-          {visible.map(p => (
-            <li key={p.id}>
-              <button type="button" title={p.name} onClick={() => { setInteracted(true); onSelect(p); }}
-                className="w-full h-full text-left p-1.5 border border-gray-100 rounded-sm hover:border-black focus-visible:outline-2 focus-visible:outline-black transition-colors">
-                <ProductThumb src={p.images?.[0] ?? ''} alt="" size="fill" />
-                <span className="mt-1.5 text-[11px] leading-tight font-medium text-gray-800 line-clamp-2">{p.name}</span>
-                {!!p.sellingPrice && <span className="block mt-0.5 text-[11px] text-gray-500">{money(p.sellingPrice)}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {text.trim() && (
-        <p className="text-xs text-gray-400 mt-1">
-          {visible.length > 0 ? 'Elige uno de la lista; si no, se guardará como producto escrito a mano.' : 'No está en el catálogo: se guardará como producto escrito a mano.'}
-        </p>
+    <div ref={boxRef} className="relative" onKeyDown={e => { if (open && e.key === 'Escape') { e.stopPropagation(); close(); } }}>
+      <p className={labelClass} id="cartera-product-label">Producto *</p>
+      <button ref={buttonRef} type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        aria-labelledby="cartera-product-label cartera-product-value"
+        className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-1.5 border border-gray-200 rounded-sm text-sm bg-white text-left focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-gray-400">
+        {name && <ProductThumb key={selected?.id ?? 'manual'} src={selected?.images?.[0] ?? ''} alt="" size="sm" />}
+        <span id="cartera-product-value" title={name} className={`flex-1 truncate ${name ? '' : 'text-gray-400'}`}>{name || '— Selecciona un producto —'}</span>
+        <ChevronDown className={`w-4 h-4 text-gray-400 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-sm shadow-lg">
+          <input autoFocus value={query} onChange={e => setQuery(e.target.value)} aria-label="Buscar producto" placeholder="Buscar producto..."
+            autoComplete="off" onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
+            className="w-full px-3 py-2.5 border-b border-gray-100 text-sm focus:outline-none" />
+          <ul aria-label="Productos del catálogo" className="max-h-56 overflow-y-auto">
+            {visible.map(p => (
+              <li key={p.id}>
+                <button type="button" title={p.name} onClick={() => { onSelect(p); close(); }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-gray-50 focus-visible:bg-gray-100 focus:outline-none">
+                  <ProductThumb src={p.images?.[0] ?? ''} alt="" size="sm" />
+                  <span className="text-sm truncate">{p.name}</span>
+                </button>
+              </li>
+            ))}
+            {!typed && visible.length === 0 && <li className="px-3 py-3 text-sm text-gray-400">No hay productos del catálogo. Escribe el nombre.</li>}
+            {typed && (
+              <li className="border-t border-gray-100">
+                <button type="button" onClick={() => { onTextChange(typed); close(); }}
+                  className="w-full px-3 py-2.5 text-left text-sm text-gray-600 hover:bg-gray-50 focus-visible:bg-gray-100 focus:outline-none">
+                  Usar “{typed}” (fuera del catálogo)
+                </button>
+              </li>
+            )}
+          </ul>
+        </div>
       )}
     </div>
   );

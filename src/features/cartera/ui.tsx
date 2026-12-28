@@ -64,9 +64,9 @@ export function StatCard({ label, value, hint, tone = 'default' }: {
 }
 
 /** Miniatura del producto; si no tiene foto (producto escrito a mano) o no carga, un ícono. */
-export function ProductThumb({ src, alt, size = 'md' }: { src: string; alt: string; size?: 'md' | 'lg' | 'fill' }) {
+export function ProductThumb({ src, alt, size = 'md' }: { src: string; alt: string; size?: 'sm' | 'md' | 'lg' }) {
   const [failed, setFailed] = useState(false);
-  const box = size === 'fill' ? 'w-full aspect-square' : size === 'lg' ? 'w-16 h-16' : 'w-11 h-11';
+  const box = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-16 h-16' : 'w-11 h-11';
   const url = imageUrl(src);
   return (
     <div className={`${box} flex-shrink-0 rounded-sm border border-gray-100 bg-gray-50 overflow-hidden flex items-center justify-center`}>

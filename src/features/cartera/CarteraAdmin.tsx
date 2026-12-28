@@ -7,6 +7,7 @@ import LoansPanel from './LoansPanel';
 import SellModal from './SellModal';
 import { formatDay, money, normalize } from './format';
 import ImportPanel from './ImportPanel';
+import NewSaleModal from './NewSaleModal';
 import NequiPanel from './NequiPanel';
 import DLocalPanel from './DLocalPanel';
 import SaleDetailModal from './SaleDetailModal';
@@ -412,7 +413,18 @@ export default function CarteraAdmin() {
           onImported={message => { flash(message); setTab('ventas'); setFilter('pendientes'); reload(); }} />
       )}
 
-      {formSale !== undefined && (
+      {formSale === null && formMode === 'sale' && (
+        <NewSaleModal
+          products={products}
+          registeredCustomers={registered}
+          knownCustomerNames={knownNames}
+          onCustomerCreated={c => setRegistered(prev => [...prev, c])}
+          onClose={() => setFormSale(undefined)}
+          onSaved={() => { setFormSale(undefined); flash('Venta guardada.'); reload(); }}
+        />
+      )}
+
+      {formSale !== undefined && (formSale || formMode === 'purchase') && (
         <SaleFormModal
           sale={formSale}
           mode={formMode}
