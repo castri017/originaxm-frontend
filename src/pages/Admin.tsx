@@ -5,6 +5,8 @@ import { imageUrl } from '../lib/imageUrl';
 import { Settings, Tag, Users, Package, TrendingUp, Plus, Edit, Trash2, ClipboardList, Eye, ArrowLeft, X, ShieldCheck, Lock, Mail, Loader2, AlertCircle, LogOut, BarChart3, DollarSign, RefreshCw, ChevronLeft, ChevronDown, Truck, FileBarChart2, Star, Globe, Wallet, Image as ImageIcon, ArrowUp, ArrowDown, Megaphone, MessageSquare, HandCoins } from 'lucide-react';
 import PromotionsAdmin from '../features/promotions/PromotionsAdmin';
 import CarteraAdmin from '../features/cartera/CarteraAdmin';
+import VerifyDeleteModal from '../features/cartera/VerifyDeleteModal';
+import { carteraApi } from '../features/cartera/api';
 import ReviewsAdmin from '../features/reviews/ReviewsAdmin';
 import { useAdminAuthStore } from '../store/useAdminAuthStore';
 import { useCatalogStore } from '../store/useCatalogStore';
@@ -952,13 +954,23 @@ function AdminPanel() {
     }
   };
 
-  const handleDeleteCreditSale = async (id: string) => {
-    if (!confirm('¿Eliminar esta venta a crédito? Se borrarán también sus abonos.')) return;
-    try {
-      await adminFetch(`${API}/api/creditsales/${id}`, { method: 'DELETE' });
-      if (selectedCreditSale?.id === id) setSelectedCreditSale(null);
-      await Promise.all([fetchCreditSales(creditCustomerFilter || undefined), fetchCreditStats()]);
-    } catch { /* silencioso */ }
+  // Eliminar en la cartera exige el código de verificación (lo valida la API): se pide en una ventana.
+  const [pendingCreditDelete, setPendingCreditDelete] = useState<
+    { kind: 'sale'; id: string } | { kind: 'payment'; saleId: string; paymentId: string } | null>(null);
+
+  const handleDeleteCreditSale = (id: string) => setPendingCreditDelete({ kind: 'sale', id });
+
+  const confirmCreditDelete = async (code: string) => {
+    if (!pendingCreditDelete) return;
+    if (pendingCreditDelete.kind === 'sale') {
+      await carteraApi.deleteSale(pendingCreditDelete.id, code);
+      if (selectedCreditSale?.id === pendingCreditDelete.id) setSelectedCreditSale(null);
+    } else {
+      await carteraApi.deletePayment(pendingCreditDelete.saleId, pendingCreditDelete.paymentId, code);
+      await fetchCreditSaleDetail(pendingCreditDelete.saleId);
+    }
+    setPendingCreditDelete(null);
+    await Promise.all([fetchCreditSales(creditCustomerFilter || undefined), fetchCreditStats()]);
   };
 
   const handleAddPayment = async (e: React.FormEvent) => {
@@ -987,14 +999,9 @@ function AdminPanel() {
     }
   };
 
-  const handleDeletePayment = async (paymentId: string) => {
+  const handleDeletePayment = (paymentId: string) => {
     if (!selectedCreditSale) return;
-    if (!confirm('¿Eliminar este abono?')) return;
-    try {
-      await adminFetch(`${API}/api/creditsales/${selectedCreditSale.id}/payments/${paymentId}`, { method: 'DELETE' });
-      await fetchCreditSaleDetail(selectedCreditSale.id);
-      await Promise.all([fetchCreditSales(creditCustomerFilter || undefined), fetchCreditStats()]);
-    } catch { /* silencioso */ }
+    setPendingCreditDelete({ kind: 'payment', saleId: selectedCreditSale.id, paymentId });
   };
 
   // ── Ganancias/Gastos manuales state ─────────────────────────────────────
@@ -5942,6 +5949,17 @@ function AdminPanel() {
             </form>
           </div>
         </div>
+      )}
+
+      {pendingCreditDelete && (
+        <VerifyDeleteModal
+          title={pendingCreditDelete.kind === 'sale' ? 'Eliminar venta a crédito' : 'Eliminar abono'}
+          description={pendingCreditDelete.kind === 'sale'
+            ? 'Se eliminará esta venta a crédito con todos sus abonos.'
+            : 'Se eliminará este abono de la venta.'}
+          onConfirm={confirmCreditDelete}
+          onClose={() => setPendingCreditDelete(null)}
+        />
       )}
 
     </div>
