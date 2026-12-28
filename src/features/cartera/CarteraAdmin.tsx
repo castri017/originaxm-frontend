@@ -80,6 +80,9 @@ export default function CarteraAdmin() {
   const [detail, setDetail] = useState<CreditSaleDetail | null>(null);
   const [payingCustomer, setPayingCustomer] = useState<CreditCustomer | null>(null);
   const [deletingSale, setDeletingSale] = useState<CreditSale | null>(null);
+  // Selección de ventas para eliminar varias a la vez (solo cuentan las que están a la vista).
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const reload = useCallback(async () => {
     setError('');
@@ -129,6 +132,19 @@ export default function CarteraAdmin() {
   }, [sales, filter, search, clientQuery, customerFilter]);
 
   const visibleTotal = visibleSales.reduce((sum, s) => sum + s.balance, 0);
+  const selectedVisible = visibleSales.filter(s => selectedIds.has(s.id));
+  const allVisibleSelected = visibleSales.length > 0 && selectedVisible.length === visibleSales.length;
+  const toggleSelected = (id: string) => setSelectedIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleAllVisible = () => setSelectedIds(prev => {
+    const next = new Set(prev);
+    if (allVisibleSelected) visibleSales.forEach(s => next.delete(s.id));
+    else visibleSales.forEach(s => next.add(s.id));
+    return next;
+  });
   const visibleCustomers = customers.filter(c => !clientQuery.trim() || normalize(c.customerName).includes(normalize(clientQuery.trim())));
   const expensesTotal = expenses.reduce((sum, e) => sum + e.amount, 0);
   const interestCollected = loansSummary?.interestCollected ?? 0;
@@ -230,6 +246,20 @@ export default function CarteraAdmin() {
             </p>
           )}
 
+          {selectedVisible.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-red-50 border border-red-100 rounded-sm text-sm">
+              <span className="font-bold text-red-700">
+                {selectedVisible.length} venta{selectedVisible.length !== 1 ? 's' : ''} seleccionada{selectedVisible.length !== 1 ? 's' : ''}
+              </span>
+              <span className="text-red-600/80">Saldo por cobrar {money(selectedVisible.reduce((sum, s) => sum + s.balance, 0))}</span>
+              <button onClick={() => setSelectedIds(new Set())} className="text-xs font-bold text-gray-600 underline">Quitar selección</button>
+              <button onClick={() => setBulkDeleting(true)}
+                className="ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-red-600 text-white rounded-full hover:bg-red-700">
+                <Trash2 className="w-3.5 h-3.5" /> Eliminar seleccionadas
+              </button>
+            </div>
+          )}
+
           <div className="bg-white border border-gray-100 rounded-sm shadow-sm overflow-x-auto">
             {sales.length === 0 ? (
               <div className="text-center py-16 text-gray-400">
@@ -240,6 +270,13 @@ export default function CarteraAdmin() {
               <table className="w-full text-sm min-w-[860px]">
                 <thead className="bg-gray-50 text-[10px] uppercase tracking-wider text-gray-500">
                   <tr>
+                    <th className="pl-4 pr-1 py-2.5 w-8 align-bottom">
+                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible}
+                        ref={el => { if (el) el.indeterminate = selectedVisible.length > 0 && !allVisibleSelected; }}
+                        disabled={visibleSales.length === 0}
+                        aria-label={allVisibleSelected ? 'Quitar la selección de las ventas visibles' : `Seleccionar las ${visibleSales.length} ventas visibles`}
+                        className="w-4 h-4 accent-black cursor-pointer mb-1" />
+                    </th>
                     <th className="px-4 py-2.5 text-left align-top">
                     <span className="block mb-1.5">Cliente</span>
                     <ClientFilter value={clientQuery} onChange={setClientQuery} names={knownNames} />
@@ -255,12 +292,17 @@ export default function CarteraAdmin() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {visibleSales.length === 0 && (
-                    <tr><td colSpan={8} className="px-4 py-12 text-center text-sm text-gray-400">
+                    <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-gray-400">
                       No hay ventas {clientQuery.trim() ? `de "${clientQuery.trim()}" ` : ''}con este filtro.
                     </td></tr>
                   )}
                   {visibleSales.map(s => (
-                    <tr key={s.id} onClick={() => openDetail(s.id)} className="cursor-pointer hover:bg-gray-50">
+                    <tr key={s.id} onClick={() => openDetail(s.id)} className={`cursor-pointer ${selectedIds.has(s.id) ? 'bg-red-50/60 hover:bg-red-50' : 'hover:bg-gray-50'}`}>
+                      <td className="pl-4 pr-1 py-2.5" onClick={e => e.stopPropagation()}>
+                        <input type="checkbox" checked={selectedIds.has(s.id)} onChange={() => toggleSelected(s.id)}
+                          aria-label={`Seleccionar ${s.productName}${s.customerName ? ` de ${s.customerName}` : ''}`}
+                          className="w-4 h-4 accent-black cursor-pointer" />
+                      </td>
                       <td className="px-4 py-2.5 font-semibold">{s.customerName || <span className="text-gray-400 font-normal">—</span>}</td>
                       <td className="px-4 py-2.5 max-w-[26rem]">
                         <div className="flex items-center gap-3">
@@ -298,7 +340,7 @@ export default function CarteraAdmin() {
                 </tbody>
                 <tfoot className="bg-gray-50 text-sm">
                   <tr>
-                    <td className="px-4 py-2.5 font-bold" colSpan={4}>{visibleSales.length} registro{visibleSales.length !== 1 ? 's' : ''}</td>
+                    <td className="px-4 py-2.5 font-bold" colSpan={5}>{visibleSales.length} registro{visibleSales.length !== 1 ? 's' : ''}</td>
                     <td className="px-4 py-2.5 text-right font-extrabold">{money(visibleTotal)}</td>
                     <td colSpan={3} />
                   </tr>
@@ -404,6 +446,27 @@ export default function CarteraAdmin() {
           knownCustomerNames={knownNames}
           onClose={() => setSelling(null)}
           onSold={message => { setSelling(null); flash(message); reload(); }}
+        />
+      )}
+
+      {bulkDeleting && (
+        <VerifyDeleteModal
+          title={`Eliminar ${selectedVisible.length} venta${selectedVisible.length !== 1 ? 's' : ''}`}
+          description={(() => {
+            const payments = selectedVisible.reduce((sum, s) => sum + s.paymentCount, 0);
+            const balance = selectedVisible.reduce((sum, s) => sum + s.balance, 0);
+            return `Se eliminarán ${selectedVisible.length} venta${selectedVisible.length !== 1 ? 's' : ''}`
+              + (payments ? ` con ${payments} abono${payments !== 1 ? 's' : ''}` : '')
+              + (balance ? `, que suman ${money(balance)} por cobrar` : '') + '.';
+          })()}
+          onConfirm={async code => {
+            const result = await carteraApi.bulkDeleteSales(selectedVisible.map(s => s.id), code);
+            setBulkDeleting(false);
+            setSelectedIds(new Set());
+            flash(`${result.deleted} venta${result.deleted !== 1 ? 's' : ''} eliminada${result.deleted !== 1 ? 's' : ''}.`);
+            reload();
+          }}
+          onClose={() => setBulkDeleting(false)}
         />
       )}
 

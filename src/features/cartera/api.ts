@@ -42,6 +42,9 @@ export const carteraApi = {
   createSale: (input: SaleInput) => sendJson<CreditSaleDetail>(BASE, 'POST', input, 'No se pudo registrar la venta.'),
   updateSale: (id: string, input: SaleInput) => sendJson<CreditSaleDetail>(`${BASE}/${id}`, 'PUT', input, 'No se pudo guardar la venta.'),
   /** Eliminar exige el código de verificación del administrador; el servidor lo valida. */
+  /** Elimina varias ventas (con sus abonos) en una sola operación; exige el código de verificación. */
+  bulkDeleteSales: (ids: string[], code: string) =>
+    sendJson<{ deleted: number; payments: number }>(`${BASE}/bulk-delete`, 'POST', { ids }, 'No se pudieron eliminar las ventas.', { 'X-Verification-Code': code }),
   deleteSale: (id: string, code: string) =>
     sendJson<void>(`${BASE}/${id}`, 'DELETE', undefined, 'No se pudo eliminar la venta.', { 'X-Verification-Code': code }),
 
