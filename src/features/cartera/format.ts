@@ -28,3 +28,6 @@ export function formatDay(iso: string | null | undefined): string {
 /** Hoy en Colombia como "YYYY-MM-DD", para los campos de fecha. */
 export const todayInColombia = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+
+/** Texto en minúsculas y sin tildes, para buscar y comparar nombres. */
+export const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

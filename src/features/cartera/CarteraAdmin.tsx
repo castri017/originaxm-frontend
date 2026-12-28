@@ -5,8 +5,9 @@ import CustomerPaymentModal from './CustomerPaymentModal';
 import ExpensesPanel from './ExpensesPanel';
 import LoansPanel from './LoansPanel';
 import SellModal from './SellModal';
-import { formatDay, money } from './format';
+import { formatDay, money, normalize } from './format';
 import ImportPanel from './ImportPanel';
+import NewSaleModal from './NewSaleModal';
 import NequiPanel from './NequiPanel';
 import DLocalPanel from './DLocalPanel';
 import SaleDetailModal from './SaleDetailModal';
@@ -33,8 +34,6 @@ const SALE_FILTERS: { value: SaleFilter; label: string; test: (s: CreditSale) =>
 ];
 
 const STATUS_ORDER: Record<SaleStatus, number> = { Vencida: 0, AlDia: 1, SinVender: 2, Pagado: 3, Devolucion: 4 };
-
-const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Campo para filtrar por nombre de cliente, en el encabezado de la columna; sugiere los nombres conocidos. */
 function ClientFilter({ value, onChange, names }: { value: string; onChange: (v: string) => void; names: string[] }) {
@@ -414,13 +413,25 @@ export default function CarteraAdmin() {
           onImported={message => { flash(message); setTab('ventas'); setFilter('pendientes'); reload(); }} />
       )}
 
-      {formSale !== undefined && (
+      {formSale === null && formMode === 'sale' && (
+        <NewSaleModal
+          products={products}
+          registeredCustomers={registered}
+          knownCustomerNames={knownNames}
+          onCustomerCreated={c => setRegistered(prev => [...prev, c])}
+          onClose={() => setFormSale(undefined)}
+          onSaved={() => { setFormSale(undefined); flash('Venta guardada.'); reload(); }}
+        />
+      )}
+
+      {formSale !== undefined && (formSale || formMode === 'purchase') && (
         <SaleFormModal
           sale={formSale}
           mode={formMode}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}
+          onCustomerCreated={c => setRegistered(prev => [...prev, c])}
           onClose={() => setFormSale(undefined)}
           onSaved={() => { setFormSale(undefined); setDetail(null); flash(formMode === 'purchase' ? 'Compra registrada: queda en "Sin vender".' : 'Venta guardada.'); reload(); }}
         />
