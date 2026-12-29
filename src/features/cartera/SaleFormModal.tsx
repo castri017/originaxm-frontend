@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, Loader2, UserPlus } from 'lucide-react';
 import { carteraApi } from './api';
-import { dayOf, money, todayInColombia } from './format';
+import { dayOf, formatDay, money, todayInColombia } from './format';
 import NewCustomerPanel from './NewCustomerPanel';
 import ProductField from './ProductField';
+import { sameProduct, unsoldOf } from './stock';
 import { inputClass, labelClass, parseMoney, primaryButton, SALE_TYPE_LABEL } from './styles';
 import { Modal } from './ui';
 import type {
-  CatalogProductOption, CollectionMethod, CreditSaleDetail, RegisteredCustomer, SaleInput, SaleType, VoucherStatus,
+  CatalogProductOption, CollectionMethod, CreditSale, CreditSaleDetail, RegisteredCustomer, SaleInput, SaleType, VoucherStatus,
 } from './types';
 
 interface Props {
   sale: CreditSaleDetail | null;         // null = compra nueva
   /** "purchase": solo la compra del termo (queda sin vender). "sale": editar. Las ventas nuevas van en NewSaleModal. */
   mode?: 'sale' | 'purchase';
+  unsold: CreditSale[];                  // termos ya comprados y sin vender
   products: CatalogProductOption[];
   registeredCustomers: RegisteredCustomer[];
   knownCustomerNames: string[];          // nombres ya usados en la cartera, para sugerirlos
@@ -24,7 +26,44 @@ interface Props {
 
 const customerLabel = (c: RegisteredCustomer) => c.fullName || `${c.firstName} ${c.lastName}`.trim();
 
-export default function SaleFormModal({ sale, mode = 'sale', products, registeredCustomers, knownCustomerNames, onCustomerCreated, onClose, onSaved }: Props) {
+/** Datos de un registro tal como están guardados, para volver a enviarlos. */
+const asInput = (s: CreditSaleDetail): SaleInput => ({
+  productId: s.productId,
+  productName: s.productId ? null : s.productName,
+  customerId: s.customerId,
+  customerName: s.customerId ? null : s.customerName || null,
+  purchasePrice: s.purchasePrice,
+  sellingPrice: s.sellingPrice,
+  purchaseDate: dayOf(s.purchaseDate) ?? todayInColombia(),
+  saleDate: dayOf(s.saleDate),
+  type: s.type,
+  collectionMethod: s.collectionMethod,
+  voucherStatus: s.voucherStatus,
+  notes: s.notes,
+});
+
+/** Lo que identifica al termo comprado: producto, costo, fecha de compra y si fue con bono. */
+const purchaseOf = ({ productId, productName, purchasePrice, purchaseDate, type }: SaleInput) =>
+  ({ productId, productName, purchasePrice, purchaseDate, type });
+
+/** Intercambia el termo de una venta por uno sin vender. Si el segundo paso falla, deshace el primero. */
+async function swapProduct(sale: CreditSaleDetail, stockId: string, input: SaleInput) {
+  const stock = await carteraApi.sale(stockId);
+  if (stock.status !== 'SinVender') throw new Error('Ese termo ya se vendió. Recarga la página y elige otro.');
+  const before = asInput(stock);
+  const old = asInput(sale);
+  await carteraApi.updateSale(stock.id, { ...before, ...purchaseOf(old), sellingPrice: sale.sellingPrice });
+  try {
+    await carteraApi.updateSale(sale.id, { ...input, ...purchaseOf(before) });
+  } catch (err) {
+    await carteraApi.updateSale(stock.id, before).catch(() => {
+      throw new Error(`El cambio quedó a medias: revisa "${sale.productName}" en "Sin vender" antes de intentarlo de nuevo.`);
+    });
+    throw err;
+  }
+}
+
+export default function SaleFormModal({ sale, mode = 'sale', unsold, products, registeredCustomers, knownCustomerNames, onCustomerCreated, onClose, onSaved }: Props) {
   const purchaseOnly = mode === 'purchase';
   const [productText, setProductText] = useState(sale?.productName ?? '');
   const [productId, setProductId] = useState(sale?.productId ?? null);
@@ -39,6 +78,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
   const [purchaseDate, setPurchaseDate] = useState(dayOf(sale?.purchaseDate) ?? todayInColombia());
   const [saleDate, setSaleDate] = useState(dayOf(sale?.saleDate) ?? (sale ? '' : todayInColombia()));
   const [notes, setNotes] = useState(sale?.notes ?? '');
+  const [swapChoice, setSwapChoice] = useState<string | null>(null);   // id del termo que recibe, 'rename' = solo corregir el nombre, null = sin elegir
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -52,7 +92,18 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
     [registeredCustomers, customerId, customerText]);
 
   const sold = !purchaseOnly && customerText.trim().length > 0;
-  const buy = type === 'Bono' ? 0 : parseMoney(purchasePrice);
+
+  // Cambio de termo en una venta ya hecha: si el nuevo está sin vender, los dos registros intercambian su compra.
+  // Así la venta conserva cliente y abonos, y el termo anterior vuelve a "Sin vender" con su propio costo.
+  const wasSold = !!sale && sale.status !== 'SinVender' && sale.status !== 'Devolucion';
+  const productChanged = wasSold && sold && type !== 'Devolucion' && productText.trim().length > 0
+    && !sameProduct(sale, { productId: matchedProduct?.id ?? null, productName: matchedProduct?.name ?? productText });
+  const inStock = useMemo(
+    () => (productChanged ? unsoldOf(unsold, matchedProduct, productText) : []),
+    [productChanged, unsold, matchedProduct, productText]);
+  const swap = swapChoice === 'rename' ? null : inStock.find(s => s.id === swapChoice) ?? inStock[0] ?? null;
+
+  const buy = swap ? swap.purchasePrice : type === 'Bono' ? 0 : parseMoney(purchasePrice);
   const sell = type === 'Devolucion' ? 0 : parseMoney(sellingPrice);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -80,7 +131,8 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
     setSaving(true);
     setError('');
     try {
-      if (sale) await carteraApi.updateSale(sale.id, input);
+      if (sale && swap) await swapProduct(sale, swap.id, input);
+      else if (sale) await carteraApi.updateSale(sale.id, input);
       else await carteraApi.createSale(input);
       onSaved();
     } catch (err) {
@@ -94,8 +146,33 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
     <Modal title={purchaseOnly ? 'Registrar compra' : 'Editar venta'} onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <ProductField products={products} selected={matchedProduct} text={productText}
-          onSelect={p => { setProductId(p.id); setProductText(p.name); }}
-          onTextChange={text => { setProductId(null); setProductText(text); }} />
+          onSelect={p => { setProductId(p.id); setProductText(p.name); setSwapChoice(null); }}
+          onTextChange={text => { setProductId(null); setProductText(text); setSwapChoice(null); }} />
+
+        {productChanged && (
+          <div className="px-3 py-3 bg-amber-50 border border-amber-100 rounded-sm">
+            {inStock.length > 0 ? (
+              <>
+                <label className={labelClass} htmlFor="cartera-swap">Cambiaste el termo de esta venta</label>
+                <select id="cartera-swap" value={swap?.id ?? 'rename'} onChange={e => setSwapChoice(e.target.value)} className={`${inputClass} bg-white`}>
+                  {inStock.map(s => (
+                    <option key={s.id} value={s.id}>Entregar el comprado el {formatDay(s.purchaseDate)} por {money(s.purchasePrice)}</option>
+                  ))}
+                  <option value="rename">Solo corregir el nombre del producto</option>
+                </select>
+                <p className="text-xs text-gray-600 mt-1.5">
+                  {swap ? `"${sale?.productName}" vuelve a "Sin vender" con su costo de ${money(sale?.purchasePrice ?? 0)}.`
+                    : 'El termo anterior deja de aparecer en Cartera y el que tienes sigue en "Sin vender".'}
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-gray-600">
+                No tienes este producto en "Sin vender": solo se corrige el nombre y "{sale?.productName}" deja de aparecer en Cartera.
+                Si le entregas otro termo, registra primero su compra.
+              </p>
+            )}
+          </div>
+        )}
 
         {!purchaseOnly && addingCustomer && (
           <NewCustomerPanel
@@ -138,7 +215,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelClass} htmlFor="cartera-type">Tipo</label>
-            <select id="cartera-type" value={type} onChange={e => setType(e.target.value as SaleType)} className={inputClass}>
+            <select id="cartera-type" value={swap ? swap.type : type} onChange={e => setType(e.target.value as SaleType)} disabled={!!swap} className={inputClass}>
               {(Object.keys(SALE_TYPE_LABEL) as SaleType[])
                 .filter(t => !purchaseOnly || t !== 'Devolucion')
                 .map(t => <option key={t} value={t}>{SALE_TYPE_LABEL[t]}</option>)}
@@ -167,8 +244,8 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelClass} htmlFor="cartera-buy">Valor compra (Amazon)</label>
-            <input id="cartera-buy" inputMode="numeric" value={type === 'Bono' ? '0' : purchasePrice}
-              onChange={e => setPurchasePrice(e.target.value)} disabled={type === 'Bono'} className={inputClass} placeholder="0" />
+            <input id="cartera-buy" inputMode="numeric" value={swap ? String(swap.purchasePrice) : type === 'Bono' ? '0' : purchasePrice}
+              onChange={e => setPurchasePrice(e.target.value)} disabled={!!swap || type === 'Bono'} className={inputClass} placeholder="0" />
             {type === 'Bono' && <p className="text-xs text-gray-400 mt-1">Comprado con bono: no salió dinero.</p>}
           </div>
           <div>
@@ -181,7 +258,7 @@ export default function SaleFormModal({ sale, mode = 'sale', products, registere
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelClass} htmlFor="cartera-buy-date">Fecha compra Amazon</label>
-            <input id="cartera-buy-date" type="date" value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)} className={inputClass} />
+            <input id="cartera-buy-date" type="date" value={swap ? dayOf(swap.purchaseDate) ?? '' : purchaseDate} onChange={e => setPurchaseDate(e.target.value)} disabled={!!swap} className={inputClass} />
           </div>
           {!purchaseOnly && <div>
             <label className={labelClass} htmlFor="cartera-sale-date">Fecha venta</label>

@@ -135,6 +135,7 @@ export default function CarteraAdmin() {
       .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.daysOverdue - a.daysOverdue);
   }, [sales, filter, search, clientQuery, customerFilter]);
 
+  const unsold = useMemo(() => sales.filter(s => s.status === 'SinVender'), [sales]);
   const visibleTotal = visibleSales.reduce((sum, s) => sum + s.balance, 0);
   const selectedVisible = visibleSales.filter(s => selectedIds.has(s.id));
   const allVisibleSelected = visibleSales.length > 0 && selectedVisible.length === visibleSales.length;
@@ -421,7 +422,7 @@ export default function CarteraAdmin() {
 
       {formSale === null && formMode === 'sale' && (
         <NewSaleModal
-          unsold={sales.filter(s => s.status === 'SinVender')}
+          unsold={unsold}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}
@@ -435,6 +436,7 @@ export default function CarteraAdmin() {
         <SaleFormModal
           sale={formSale}
           mode={formMode}
+          unsold={unsold}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}

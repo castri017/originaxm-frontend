@@ -5,6 +5,7 @@ import { dayOf, formatDay, money, normalize, todayInColombia } from './format';
 import NewCustomerPanel from './NewCustomerPanel';
 import ProductField from './ProductField';
 import { inputClass, labelClass, parseMoney } from './styles';
+import { unsoldOf } from './stock';
 import { Modal } from './ui';
 import type { CatalogProductOption, CreditSale, RegisteredCustomer } from './types';
 
@@ -39,13 +40,7 @@ export default function NewSaleModal({ unsold, products, registeredCustomers, kn
   const [error, setError] = useState('');
 
   // Termos de este producto que ya se compraron, del más antiguo al más reciente. Por defecto se vende el primero.
-  const inStock = useMemo(() => {
-    const name = normalize((product?.name ?? productText).trim());
-    if (!name) return [];
-    return unsold
-      .filter(s => (product && s.productId ? s.productId === product.id : normalize(s.productName.trim()) === name))
-      .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate));
-  }, [unsold, product, productText]);
+  const inStock = useMemo(() => unsoldOf(unsold, product, productText), [unsold, product, productText]);
   const stock = stockChoice === 'new' ? null : inStock.find(s => s.id === stockChoice) ?? inStock[0] ?? null;
 
   const buy = stock ? stock.purchasePrice : parseMoney(purchasePrice);
