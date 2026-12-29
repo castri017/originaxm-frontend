@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertCircle, Loader2, Plus } from 'lucide-react';
 import { carteraApi } from './api';
-import { money, normalize, todayInColombia } from './format';
+import { dayOf, formatDay, money, normalize, todayInColombia } from './format';
 import NewCustomerPanel from './NewCustomerPanel';
 import ProductField from './ProductField';
 import { inputClass, labelClass, parseMoney } from './styles';
 import { Modal } from './ui';
-import type { CatalogProductOption, RegisteredCustomer } from './types';
+import type { CatalogProductOption, CreditSale, RegisteredCustomer } from './types';
 
 interface Props {
+  unsold: CreditSale[];                  // termos ya comprados y sin vender
   products: CatalogProductOption[];
   registeredCustomers: RegisteredCustomer[];
   knownCustomerNames: string[];          // nombres ya usados en la cartera
@@ -22,12 +23,14 @@ const customerLabel = (c: RegisteredCustomer) => c.fullName || `${c.firstName} $
 /**
  * Venta nueva con lo esencial. Se registra como tipo Normal, cobrada con abonos, y con la misma fecha
  * de compra y de venta; esos datos se cambian después en "Editar venta".
+ * Si el producto ya está comprado y sin vender, se vende ese termo en vez de registrar otra compra.
  */
-export default function NewSaleModal({ products, registeredCustomers, knownCustomerNames, onCustomerCreated, onClose, onSaved }: Props) {
+export default function NewSaleModal({ unsold, products, registeredCustomers, knownCustomerNames, onCustomerCreated, onClose, onSaved }: Props) {
   const [product, setProduct] = useState<CatalogProductOption | null>(null);
   const [productText, setProductText] = useState('');
   const [customer, setCustomer] = useState('');   // "id:<cliente registrado>" o "name:<nombre usado en cartera>"
   const [addingCustomer, setAddingCustomer] = useState(false);
+  const [stockChoice, setStockChoice] = useState<string | null>(null);   // id del termo sin vender, 'new' = otra compra, null = sin elegir
   const [purchasePrice, setPurchasePrice] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [date, setDate] = useState(todayInColombia());
@@ -35,7 +38,17 @@ export default function NewSaleModal({ products, registeredCustomers, knownCusto
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const buy = parseMoney(purchasePrice);
+  // Termos de este producto que ya se compraron, del más antiguo al más reciente. Por defecto se vende el primero.
+  const inStock = useMemo(() => {
+    const name = normalize((product?.name ?? productText).trim());
+    if (!name) return [];
+    return unsold
+      .filter(s => (product && s.productId ? s.productId === product.id : normalize(s.productName.trim()) === name))
+      .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate));
+  }, [unsold, product, productText]);
+  const stock = stockChoice === 'new' ? null : inStock.find(s => s.id === stockChoice) ?? inStock[0] ?? null;
+
+  const buy = stock ? stock.purchasePrice : parseMoney(purchasePrice);
   const sell = parseMoney(sellingPrice);
   // Clientes de la cartera que solo tienen nombre: se ofrecen para que sus ventas sigan juntas.
   const registeredNames = new Set(registeredCustomers.map(c => normalize(customerLabel(c))));
@@ -46,18 +59,38 @@ export default function NewSaleModal({ products, registeredCustomers, knownCusto
     if (!product && !productText) { setError('Selecciona el producto.'); return; }
     if (addingCustomer) { setError('Guarda el nuevo cliente o cancélalo antes de registrar la venta.'); return; }
     if (!customer) { setError('Selecciona el cliente.'); return; }
-    if (!/\d/.test(purchasePrice)) { setError('Indica el precio de compra.'); return; }
+    if (!stock && !/\d/.test(purchasePrice)) { setError('Indica el precio de compra.'); return; }
     if (sell <= 0) { setError('Indica el precio de venta.'); return; }
     if (!date) { setError('Indica la fecha.'); return; }
 
     setSaving(true);
     setError('');
     try {
-      await carteraApi.createSale({
-        productId: product?.id ?? null,
-        productName: product ? null : productText,
+      const buyer = {
         customerId: customer.startsWith('id:') ? customer.slice(3) : null,
         customerName: customer.startsWith('name:') ? customer.slice(5) : null,
+      };
+      if (stock) {
+        // Se lee completo para conservar su compra y sus notas, y para no pisar una venta hecha mientras tanto.
+        const current = await carteraApi.sale(stock.id);
+        if (current.status !== 'SinVender') throw new Error('Ese termo ya se vendió. Recarga la página y elige otro.');
+        await carteraApi.updateSale(stock.id, {
+          ...buyer,
+          productId: current.productId,
+          productName: current.productId ? null : current.productName,
+          purchasePrice: current.purchasePrice,
+          sellingPrice: sell,
+          purchaseDate: dayOf(current.purchaseDate) ?? date,
+          saleDate: date,
+          type: current.type,
+          collectionMethod: 'Abonos',
+          voucherStatus: null,
+          notes: [current.notes, notes.trim()].filter(Boolean).join(' · '),
+        });
+      } else await carteraApi.createSale({
+        ...buyer,
+        productId: product?.id ?? null,
+        productName: product ? null : productText,
         purchasePrice: buy,
         sellingPrice: sell,
         purchaseDate: date,
@@ -78,8 +111,23 @@ export default function NewSaleModal({ products, registeredCustomers, knownCusto
     <Modal title="Nueva Venta a Crédito" onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <ProductField products={products} selected={product} text={productText}
-          onSelect={p => { setProduct(p); setProductText(''); }}
-          onTextChange={text => { setProduct(null); setProductText(text); }} />
+          onSelect={p => { setProduct(p); setProductText(''); setStockChoice(null); }}
+          onTextChange={text => { setProduct(null); setProductText(text); setStockChoice(null); }} />
+
+        {inStock.length > 0 && (
+          <div className="px-3 py-3 bg-amber-50 border border-amber-100 rounded-sm">
+            <label className={labelClass} htmlFor="new-sale-stock">Ya lo tienes sin vender</label>
+            <select id="new-sale-stock" value={stock?.id ?? 'new'} onChange={e => setStockChoice(e.target.value)} className={`${inputClass} bg-white`}>
+              {inStock.map(s => (
+                <option key={s.id} value={s.id}>Vender el comprado el {formatDay(s.purchaseDate)} por {money(s.purchasePrice)}</option>
+              ))}
+              <option value="new">Es otra unidad: registrar una compra nueva</option>
+            </select>
+            <p className="text-xs text-gray-600 mt-1.5">
+              {stock ? 'Sale de "Sin vender" y no se cuenta otra compra.' : 'Se suma otra compra y el termo que ya tienes sigue en "Sin vender".'}
+            </p>
+          </div>
+        )}
 
         {addingCustomer ? (
           <NewCustomerPanel initialName="" registeredCustomers={registeredCustomers} knownCustomerNames={knownCustomerNames}
@@ -109,7 +157,7 @@ export default function NewSaleModal({ products, registeredCustomers, knownCusto
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelClass} htmlFor="new-sale-buy">Precio compra *</label>
-            <input id="new-sale-buy" inputMode="numeric" value={purchasePrice} onChange={e => setPurchasePrice(e.target.value)} className={inputClass} placeholder="0" />
+            <input id="new-sale-buy" inputMode="numeric" value={stock ? String(stock.purchasePrice) : purchasePrice} onChange={e => setPurchasePrice(e.target.value)} disabled={!!stock} className={inputClass} placeholder="0" />
           </div>
           <div>
             <label className={labelClass} htmlFor="new-sale-sell">Precio venta *</label>

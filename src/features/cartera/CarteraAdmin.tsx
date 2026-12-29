@@ -421,6 +421,7 @@ export default function CarteraAdmin() {
 
       {formSale === null && formMode === 'sale' && (
         <NewSaleModal
+          unsold={sales.filter(s => s.status === 'SinVender')}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}
