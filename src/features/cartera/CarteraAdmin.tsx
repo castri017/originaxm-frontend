@@ -111,6 +111,11 @@ export default function CarteraAdmin() {
     window.setTimeout(() => setNotice(n => (n === message ? '' : n)), 6000);
   };
 
+  // Lo recién registrado debe quedar a la vista: se abre su filtro y se quitan las búsquedas que lo esconderían.
+  const showSaved = (savedFilter: SaleFilter) => {
+    setFilter(savedFilter); setSearch(''); setClientQuery(''); setCustomerFilter(null);
+  };
+
   const openDetail = async (id: string) => {
     try { setDetail(await carteraApi.sale(id)); }
     catch (err) { setError(err instanceof Error ? err.message : 'No se pudo abrir la venta.'); }
@@ -130,6 +135,7 @@ export default function CarteraAdmin() {
       .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.daysOverdue - a.daysOverdue);
   }, [sales, filter, search, clientQuery, customerFilter]);
 
+  const unsold = useMemo(() => sales.filter(s => s.status === 'SinVender'), [sales]);
   const visibleTotal = visibleSales.reduce((sum, s) => sum + s.balance, 0);
   const selectedVisible = visibleSales.filter(s => selectedIds.has(s.id));
   const allVisibleSelected = visibleSales.length > 0 && selectedVisible.length === visibleSales.length;
@@ -171,7 +177,8 @@ export default function CarteraAdmin() {
         </div>
       )}
       {notice && (
-        <div role="status" className="flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-100 rounded-sm text-sm text-emerald-700">
+        // Fijo en pantalla: los botones quedan debajo de las tarjetas y arriba no se alcanzaría a ver.
+        <div role="status" className="fixed bottom-6 right-6 z-50 max-w-[calc(100vw-3rem)] flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-sm shadow-lg text-sm text-emerald-700">
           <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> {notice}
         </div>
       )}
@@ -415,12 +422,13 @@ export default function CarteraAdmin() {
 
       {formSale === null && formMode === 'sale' && (
         <NewSaleModal
+          unsold={unsold}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}
           onCustomerCreated={c => setRegistered(prev => [...prev, c])}
           onClose={() => setFormSale(undefined)}
-          onSaved={() => { setFormSale(undefined); flash('Venta guardada.'); reload(); }}
+          onSaved={() => { setFormSale(undefined); showSaved('pendientes'); flash('Venta guardada.'); reload(); }}
         />
       )}
 
@@ -428,12 +436,19 @@ export default function CarteraAdmin() {
         <SaleFormModal
           sale={formSale}
           mode={formMode}
+          unsold={unsold}
           products={products}
           registeredCustomers={registered}
           knownCustomerNames={knownNames}
           onCustomerCreated={c => setRegistered(prev => [...prev, c])}
           onClose={() => setFormSale(undefined)}
-          onSaved={() => { setFormSale(undefined); setDetail(null); flash(formMode === 'purchase' ? 'Compra registrada: queda en "Sin vender".' : 'Venta guardada.'); reload(); }}
+          onSaved={() => {
+            setFormSale(undefined);
+            setDetail(null);
+            if (formMode === 'purchase') { showSaved('sinvender'); flash('Compra registrada: queda en "Sin vender".'); }
+            else flash('Venta guardada.');
+            reload();
+          }}
         />
       )}
 
