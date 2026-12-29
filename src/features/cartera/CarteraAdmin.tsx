@@ -266,7 +266,7 @@ export default function CarteraAdmin() {
                 <p className="text-sm font-medium">Aún no hay ventas. Regístralas o importa tu Excel.</p>
               </div>
             ) : (
-              <table className="w-full text-sm min-w-[860px]">
+              <table className="w-full text-sm min-w-[960px]">
                 <thead className="bg-gray-50 text-[10px] uppercase tracking-wider text-gray-500">
                   <tr>
                     <th className="pl-4 pr-1 py-2.5 w-8 align-bottom">
@@ -276,22 +276,23 @@ export default function CarteraAdmin() {
                         aria-label={allVisibleSelected ? 'Quitar la selección de las ventas visibles' : `Seleccionar las ${visibleSales.length} ventas visibles`}
                         className="w-4 h-4 accent-black cursor-pointer mb-1" />
                     </th>
-                    <th className="px-4 py-2.5 text-left align-top">
+                    <th className="px-2.5 py-2.5 text-left align-top">
                     <span className="block mb-1.5">Cliente</span>
                     <ClientFilter value={clientQuery} onChange={setClientQuery} names={knownNames} />
                   </th>
-                    <th className="px-4 py-2.5 text-left">Producto</th>
-                    <th className="px-4 py-2.5 text-right">Venta</th>
-                    <th className="px-4 py-2.5 text-right">Abonado</th>
-                    <th className="px-4 py-2.5 text-right">Saldo</th>
-                    <th className="px-4 py-2.5 text-left">Estado</th>
-                    <th className="px-4 py-2.5 text-left">Vence</th>
+                    <th className="px-2.5 py-2.5 text-left">Producto</th>
+                    <th className="px-2.5 py-2.5 text-left whitespace-nowrap">Fecha venta</th>
+                    <th className="px-2.5 py-2.5 text-right">Venta</th>
+                    <th className="px-2.5 py-2.5 text-right">Abonado</th>
+                    <th className="px-2.5 py-2.5 text-right">Saldo</th>
+                    <th className="px-2.5 py-2.5 text-left">Estado</th>
+                    <th className="px-2.5 py-2.5 text-left">Vence</th>
                     <th className="px-2 py-2.5"><span className="sr-only">Eliminar</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {visibleSales.length === 0 && (
-                    <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-gray-400">
+                    <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-gray-400">
                       No hay ventas {clientQuery.trim() ? `de "${clientQuery.trim()}" ` : ''}con este filtro.
                     </td></tr>
                   )}
@@ -302,8 +303,8 @@ export default function CarteraAdmin() {
                           aria-label={`Seleccionar ${s.productName}${s.customerName ? ` de ${s.customerName}` : ''}`}
                           className="w-4 h-4 accent-black cursor-pointer" />
                       </td>
-                      <td className="px-4 py-2.5 font-semibold">{s.customerName || <span className="text-gray-400 font-normal">—</span>}</td>
-                      <td className="px-4 py-2.5 max-w-[26rem]">
+                      <td className="px-2.5 py-2.5 font-semibold">{s.customerName || <span className="text-gray-400 font-normal">—</span>}</td>
+                      <td className="px-2.5 py-2.5 max-w-[20rem]">
                         <div className="flex items-center gap-3">
                           <ProductThumb src={s.productImage} alt={s.productName} />
                           <div className="min-w-0">
@@ -316,11 +317,12 @@ export default function CarteraAdmin() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-right">{money(s.sellingPrice)}</td>
-                      <td className="px-4 py-2.5 text-right text-gray-500">{money(s.amountPaid)}</td>
-                      <td className={`px-4 py-2.5 text-right font-bold ${s.balance > 0 ? 'text-red-600' : 'text-gray-400'}`}>{money(s.balance)}</td>
-                      <td className="px-4 py-2.5"><StatusBadge status={s.status} daysOverdue={s.daysOverdue} /></td>
-                      <td className="px-4 py-2.5 text-xs text-gray-500 whitespace-nowrap">{formatDay(s.dueDate)}</td>
+                      <td className="px-2.5 py-2.5 text-xs text-gray-500 whitespace-nowrap">{formatDay(s.saleDate)}</td>
+                      <td className="px-2.5 py-2.5 text-right">{money(s.sellingPrice)}</td>
+                      <td className="px-2.5 py-2.5 text-right text-gray-500">{money(s.amountPaid)}</td>
+                      <td className={`px-2.5 py-2.5 text-right font-bold ${s.balance > 0 ? 'text-red-600' : 'text-gray-400'}`}>{money(s.balance)}</td>
+                      <td className="px-2.5 py-2.5"><StatusBadge status={s.status} daysOverdue={s.daysOverdue} /></td>
+                      <td className="px-2.5 py-2.5 text-xs text-gray-500 whitespace-nowrap">{formatDay(s.dueDate)}</td>
                       <td className="px-2 py-2.5 text-right whitespace-nowrap">
                         {s.status === 'SinVender' && (
                           <button onClick={e => { e.stopPropagation(); setSelling(s); }}
@@ -339,8 +341,8 @@ export default function CarteraAdmin() {
                 </tbody>
                 <tfoot className="bg-gray-50 text-sm">
                   <tr>
-                    <td className="px-4 py-2.5 font-bold" colSpan={5}>{visibleSales.length} registro{visibleSales.length !== 1 ? 's' : ''}</td>
-                    <td className="px-4 py-2.5 text-right font-extrabold">{money(visibleTotal)}</td>
+                    <td className="px-2.5 py-2.5 font-bold" colSpan={6}>{visibleSales.length} registro{visibleSales.length !== 1 ? 's' : ''}</td>
+                    <td className="px-2.5 py-2.5 text-right font-extrabold">{money(visibleTotal)}</td>
                     <td colSpan={3} />
                   </tr>
                 </tfoot>
