@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
 import { carteraApi } from './api';
 import { dayOf, formatDay, money } from './format';
-import { inputClass, labelClass, parseMoney, primaryButton } from './styles';
+import { inputClass, labelClass, parseMoney, primaryButton, secondaryButton } from './styles';
 import VerifyDeleteModal from './VerifyDeleteModal';
 import type { CashAccount, CashMovement, CreditSale } from './types';
 
@@ -24,7 +24,7 @@ const KIND_NAME: Record<CashMovement['kind'], string> = {
 
 /** Qué se borra con cada movimiento. La compra es el mismo registro que la venta: se van juntas. */
 function deleteDescription(m: CashMovement, sales: CreditSale[]): string {
-  const what = `${money(Math.abs(m.amount))} del ${formatDay(m.date)} (${m.description})`;
+  const what = `${money(Math.abs(m.amount))} del ${formatDay(m.date)} (${m.description.replace(/ · $/, '')})`;
   if (m.kind === 'Interes') return `Se eliminará el recaudo de ${what}. El préstamo vuelve a quedar con ese interés pendiente.`;
   if (m.kind === 'Abono') return `Se eliminará el abono de ${what}. La venta vuelve a quedar con ese saldo por cobrar.`;
 
@@ -35,6 +35,68 @@ function deleteDescription(m: CashMovement, sales: CreditSale[]): string {
     : sale.customerName ? `También se borra de Ventas la venta a ${sale.customerName}${payments}.`
     : 'También se borra de Ventas, donde está sin vender.';
   return `Se eliminará la compra de ${what} y su 4×1000. ${record}`;
+}
+
+/** El saldo inicial puede quedar negativo tras un ajuste: se conserva el signo. */
+const parseSigned = (text: string) => (text.trim().startsWith('-') ? -parseMoney(text) : parseMoney(text));
+
+/**
+ * Pone el saldo real de hoy. Corrige el saldo inicial por la diferencia y deja la fecha de corte como está:
+ * así los movimientos ya registrados, incluidos los de hoy, no se cuentan dos veces.
+ */
+function UpdateBalance({ account, onSaved }: { account: CashAccount; onSaved: (account: CashAccount) => void }) {
+  const [open, setOpen] = useState(false);
+  const [real, setReal] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const filled = /\d/.test(real);
+  const difference = parseMoney(real) - account.expectedBalance;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!filled) { setError('Escribe el saldo que muestra Nequi.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      // Se parte de la cuenta al día, por si se registró algo desde que se abrió esta pantalla.
+      const current = await carteraApi.nequi();
+      const initial = Math.round(current.initialBalance + parseMoney(real) - current.expectedBalance);
+      const saved = await carteraApi.updateNequi(initial, dayOf(current.startDate)!);
+      setOpen(false);
+      setReal('');
+      onSaved(saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar el saldo.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!open) {
+    return <button type="button" onClick={() => setOpen(true)} className={`${secondaryButton} w-full mt-4`}>Actualizar saldo</button>;
+  }
+
+  return (
+    <form onSubmit={save} noValidate className="mt-4 pt-4 border-t border-gray-100 space-y-3">
+      <div>
+        <label className={labelClass} htmlFor="nequi-real">Saldo real en Nequi hoy</label>
+        <input id="nequi-real" inputMode="numeric" value={real} onChange={e => setReal(e.target.value)} className={inputClass} autoFocus autoComplete="off" />
+        <p className="text-xs text-gray-500 mt-1">
+          {!filled ? 'Escribe el saldo que ves en la app. Tus movimientos no cambian.'
+            : Math.round(difference) === 0 ? 'Coincide con el saldo esperado.'
+            : `Hay ${money(Math.abs(difference))} ${difference > 0 ? 'más' : 'menos'} de lo esperado. Se ajusta el saldo inicial; tus movimientos no cambian.`}
+        </p>
+      </div>
+      {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4" /> {error}</p>}
+      <div className="flex gap-2">
+        <button type="button" onClick={() => { setOpen(false); setError(''); }} disabled={saving} className={`${secondaryButton} flex-1`}>Cancelar</button>
+        <button type="submit" disabled={saving} className={`${primaryButton} flex-1`}>
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />} Actualizar
+        </button>
+      </div>
+    </form>
+  );
 }
 
 /**
@@ -58,7 +120,7 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
     setSaving(true);
     setError('');
     try {
-      onSaved(await carteraApi.updateNequi(parseMoney(initial), startDate));
+      onSaved(await carteraApi.updateNequi(parseSigned(initial), startDate));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar.');
     } finally {
@@ -108,6 +170,11 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
             </div>
           </dl>
           <p className="text-xs text-gray-400 mt-3">Compáralo con el saldo real de la app de Nequi. Si no cuadra, falta registrar un abono, un recaudo de interés o una compra.</p>
+          <UpdateBalance account={account} onSaved={saved => {
+            setInitial(String(saved.initialBalance));
+            setStartDate(dayOf(saved.startDate) ?? '');
+            onSaved(saved);
+          }} />
         </div>
       </div>
 
@@ -118,8 +185,8 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
         ) : (
           <ul className="divide-y divide-gray-100">
             {account.movements.map((m, i) => (
-              <li key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-5 py-2.5 text-sm">
-                <span className="w-28 shrink-0 text-xs text-gray-500">{formatDay(m.date)}</span>
+              <li key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 sm:gap-x-3 gap-y-1 px-4 sm:px-5 py-2.5 text-sm">
+                <span className="sm:w-28 shrink-0 text-xs text-gray-500">{formatDay(m.date)}</span>
                 <span className="w-16 shrink-0 text-xs font-bold text-gray-500 uppercase">{m.kind === 'Interes' ? 'Interés' : m.kind}</span>
                 <span title={m.description} className="order-last basis-full sm:order-none sm:basis-0 sm:flex-1 min-w-0 truncate text-gray-700">{m.description}</span>
                 <span className={`ml-auto shrink-0 font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(m.amount)}</span>
