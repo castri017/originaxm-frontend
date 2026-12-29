@@ -4,20 +4,44 @@ import { carteraApi } from './api';
 import { dayOf, formatDay, money } from './format';
 import { inputClass, labelClass, parseMoney, primaryButton } from './styles';
 import VerifyDeleteModal from './VerifyDeleteModal';
-import type { CashAccount, CashMovement } from './types';
+import type { CashAccount, CashMovement, CreditSale } from './types';
 
 interface Props {
   account: CashAccount | null;
+  /** Ventas y compras de la cartera, para decir qué se borra al eliminar una compra. */
+  sales: CreditSale[];
   onSaved: (account: CashAccount) => void;
-  /** Tras eliminar un abono o un recaudo desde la lista, para recargar la cartera. */
+  /** Tras eliminar un movimiento desde la lista, para recargar la cartera. */
   onRecordDeleted: (message: string) => void;
+}
+
+const isDeletable = (m: CashMovement) =>
+  !!m.parentId && (m.kind === 'Compra' || ((m.kind === 'Abono' || m.kind === 'Interes') && !!m.recordId));
+
+const KIND_NAME: Record<CashMovement['kind'], string> = {
+  Compra: 'compra', GMF: '4×1000', Abono: 'abono', Interes: 'recaudo de interés',
+};
+
+/** Qué se borra con cada movimiento. La compra es el mismo registro que la venta: se van juntas. */
+function deleteDescription(m: CashMovement, sales: CreditSale[]): string {
+  const what = `${money(Math.abs(m.amount))} del ${formatDay(m.date)} (${m.description})`;
+  if (m.kind === 'Interes') return `Se eliminará el recaudo de ${what}. El préstamo vuelve a quedar con ese interés pendiente.`;
+  if (m.kind === 'Abono') return `Se eliminará el abono de ${what}. La venta vuelve a quedar con ese saldo por cobrar.`;
+
+  const sale = sales.find(s => s.id === m.parentId);
+  const payments = sale?.paymentCount
+    ? ` y ${sale.paymentCount === 1 ? 'su abono' : `sus ${sale.paymentCount} abonos`} por ${money(sale.amountPaid)}` : '';
+  const record = !sale ? 'También se borra su registro en Ventas, con los abonos que tenga.'
+    : sale.customerName ? `También se borra de Ventas la venta a ${sale.customerName}${payments}.`
+    : 'También se borra de Ventas, donde está sin vender.';
+  return `Se eliminará la compra de ${what} y su 4×1000. ${record}`;
 }
 
 /**
  * Cuenta Nequi: desde la fecha de corte, resta cada compra en Amazon más su 4×1000 y suma los abonos
  * que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
  */
-export default function NequiPanel({ account, onSaved, onRecordDeleted }: Props) {
+export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }: Props) {
   const [deleting, setDeleting] = useState<CashMovement | null>(null);
   const [initial, setInitial] = useState(account ? String(account.initialBalance) : '');
   const [startDate, setStartDate] = useState(dayOf(account?.startDate) ?? '');
@@ -51,7 +75,7 @@ export default function NequiPanel({ account, onSaved, onRecordDeleted }: Props)
   ];
 
   return (
-    <div className="grid lg:grid-cols-[22rem_1fr] gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)] gap-6">
       <div className="space-y-4">
         <form onSubmit={save} noValidate className="bg-white border border-gray-100 rounded-sm p-5 space-y-4 shadow-sm">
           <h3 className="text-sm font-extrabold text-black">Punto de partida</h3>
@@ -94,19 +118,19 @@ export default function NequiPanel({ account, onSaved, onRecordDeleted }: Props)
         ) : (
           <ul className="divide-y divide-gray-100">
             {account.movements.map((m, i) => (
-              <li key={i} className="flex items-center gap-3 px-5 py-2.5 text-sm">
-                <span className="w-24 text-xs text-gray-500">{formatDay(m.date)}</span>
-                <span className="w-16 text-xs font-bold text-gray-500 uppercase">{m.kind === 'Interes' ? 'Interés' : m.kind}</span>
-                <span className="flex-1 truncate text-gray-700">{m.description}</span>
-                <span className={`font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(m.amount)}</span>
-                <span className="w-8 flex justify-end">
-                  {(m.kind === 'Abono' || m.kind === 'Interes') && m.recordId && m.parentId ? (
-                    <button onClick={() => setDeleting(m)} aria-label={`Eliminar ${m.kind === 'Interes' ? 'recaudo de interés' : 'abono'}: ${m.description}`}
-                      title="Eliminar" className="p-1.5 text-gray-300 hover:text-red-600 rounded-sm hover:bg-red-50 transition-colors">
+              <li key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-5 py-2.5 text-sm">
+                <span className="w-28 shrink-0 text-xs text-gray-500">{formatDay(m.date)}</span>
+                <span className="w-16 shrink-0 text-xs font-bold text-gray-500 uppercase">{m.kind === 'Interes' ? 'Interés' : m.kind}</span>
+                <span title={m.description} className="order-last basis-full sm:order-none sm:basis-0 sm:flex-1 min-w-0 truncate text-gray-700">{m.description}</span>
+                <span className={`ml-auto shrink-0 font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(m.amount)}</span>
+                <span className="w-10 shrink-0 flex justify-end">
+                  {isDeletable(m) ? (
+                    <button onClick={() => setDeleting(m)} aria-label={`Eliminar ${KIND_NAME[m.kind]}: ${m.description}`}
+                      title="Eliminar" className="p-1.5 text-gray-400 hover:text-red-600 rounded-sm hover:bg-red-50 transition-colors">
                       <Trash2 className="w-4 h-4" />
                     </button>
-                  ) : (m.kind === 'Compra' || m.kind === 'GMF') ? (
-                    <span title="Sale de una venta: para quitarlo, elimina la venta en la pestaña Ventas" className="text-[10px] text-gray-300 cursor-help">venta</span>
+                  ) : m.kind === 'GMF' ? (
+                    <span title="Se elimina junto con su compra" className="text-[10px] text-gray-400 cursor-help">compra</span>
                   ) : null}
                 </span>
               </li>
@@ -117,14 +141,16 @@ export default function NequiPanel({ account, onSaved, onRecordDeleted }: Props)
 
       {deleting && (
         <VerifyDeleteModal
-          title={deleting.kind === 'Interes' ? 'Eliminar recaudo de interés' : 'Eliminar abono'}
-          description={`Se eliminará ${deleting.kind === 'Interes' ? 'el recaudo' : 'el abono'} de ${money(deleting.amount)} del ${formatDay(deleting.date)} (${deleting.description}). ${deleting.kind === 'Interes' ? 'El préstamo vuelve a quedar con ese interés pendiente.' : 'La venta vuelve a quedar con ese saldo por cobrar.'}`}
+          title={`Eliminar ${KIND_NAME[deleting.kind]}`}
+          description={deleteDescription(deleting, sales)}
           onConfirm={async code => {
-            if (deleting.kind === 'Interes') await carteraApi.deleteLoanPayment(deleting.parentId!, deleting.recordId!, code);
+            if (deleting.kind === 'Compra') await carteraApi.deleteSale(deleting.parentId!, code);
+            else if (deleting.kind === 'Interes') await carteraApi.deleteLoanPayment(deleting.parentId!, deleting.recordId!, code);
             else await carteraApi.deletePayment(deleting.parentId!, deleting.recordId!, code);
-            const kind = deleting.kind === 'Interes' ? 'Recaudo' : 'Abono';
+            const amount = money(Math.abs(deleting.amount));
             setDeleting(null);
-            onRecordDeleted(`${kind} de ${money(deleting.amount)} eliminado.`);
+            onRecordDeleted(deleting.kind === 'Compra' ? `Compra de ${amount} eliminada.`
+              : `${deleting.kind === 'Interes' ? 'Recaudo' : 'Abono'} de ${amount} eliminado.`);
           }}
           onClose={() => setDeleting(null)}
         />
