@@ -82,7 +82,11 @@ export default function ImportPanel({ products, existingSales, onImported }: Pro
       unsold: included.filter(r => !r.customerName && r.type !== 'Devolucion').length,
       returns: included.filter(r => r.type === 'Devolucion').length,
       matched: included.filter(r => r.productId).length,
-      balance: sold.reduce((sum, r) => sum + Math.max(0, r.sellingPrice - r.amountPaid), 0),
+      // Sistecrédito descuenta su comisión (2 % del precio de venta) al desembolsar.
+      balance: sold.reduce((sum, r) => {
+        const fee = r.collectionMethod === 'Sistecredito' ? Math.round(r.sellingPrice * 0.02) : 0;
+        return sum + Math.max(0, r.sellingPrice - fee - r.amountPaid);
+      }, 0),
       warnings: included.filter(r => r.warnings.length > 0).length,
     };
   }, [included]);
@@ -129,7 +133,7 @@ export default function ImportPanel({ products, existingSales, onImported }: Pro
         <ul className="text-xs text-gray-500 list-disc pl-5 space-y-1">
           <li>Se lee la hoja <b>Ventas</b> (o la primera con columnas Producto, Valor venta y Valor compra).</li>
           <li>Cliente vacío = termo <b>sin vender</b>. Cliente "Devolución" = <b>devolución</b> (venta y ganancia en 0).</li>
-          <li>Valor compra en 0 = <b>bono</b> de Amazon. "Sistecrédito" en saldo o abonado = lo paga <b>Sistecrédito</b> a 60 días.</li>
+          <li>Valor compra en 0 = <b>bono</b> de Amazon. "Sistecrédito" en saldo o abonado = lo paga <b>Sistecrédito</b> a 60 días, menos su comisión del 2 %.</li>
           <li>Lo abonado entra como un abono "Otro" en la fecha de la venta (o de la compra), así no cambia la cuenta Nequi.</li>
         </ul>
         <label className={`${secondaryButton} w-fit cursor-pointer`}>
