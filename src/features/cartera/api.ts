@@ -1,7 +1,7 @@
 import { API } from '../../config/api';
 import { adminFetch } from '../../lib/adminFetch';
 import type {
-  CashAccount, CatalogProductOption, CreditCustomer, CreditExpense, CreditSale, CreditSaleDetail, CreditStats,
+  AccessorySale, AccessorySaleInput, CashAccount, CatalogProductOption, CreditCustomer, CreditExpense, CreditSale, CreditSaleDetail, CreditStats,
   ExpenseInput, GatewayAccount, ImportResult, ImportRow, Loan, LoanInput, LoansSummary, PaymentInput, PaymentMethod,
   RegisteredCustomer, SaleInput,
 } from './types';
@@ -9,6 +9,7 @@ import type {
 const BASE = `${API}/api/creditsales`;
 const LOANS = `${API}/api/loans`;
 const EXPENSES = `${API}/api/creditexpenses`;
+const ACCESSORIES = `${API}/api/accessorysales`;
 
 async function readError(res: Response, fallback: string): Promise<Error> {
   const body = await res.json().catch(() => ({}));
@@ -81,6 +82,12 @@ export const carteraApi = {
   updateExpense: (id: string, input: ExpenseInput) => sendJson<CreditExpense>(`${EXPENSES}/${id}`, 'PUT', input, 'No se pudo guardar el gasto.'),
   deleteExpense: (id: string, code: string) =>
     sendJson<void>(`${EXPENSES}/${id}`, 'DELETE', undefined, 'No se pudo eliminar el gasto.', { 'X-Verification-Code': code }),
+
+  accessorySales: () => getJson<AccessorySale[]>(ACCESSORIES, 'No se pudieron cargar las ventas de accesorios.'),
+  createAccessorySale: (input: AccessorySaleInput) =>
+    sendJson<AccessorySale>(ACCESSORIES, 'POST', input, 'No se pudo registrar la venta del accesorio.'),
+  deleteAccessorySale: (id: string, code: string) =>
+    sendJson<void>(`${ACCESSORIES}/${id}`, 'DELETE', undefined, 'No se pudo eliminar la venta del accesorio.', { 'X-Verification-Code': code }),
 
   catalogProducts: () => getJson<CatalogProductOption[]>(`${API}/api/products`, 'No se pudieron cargar los productos.'),
   registeredCustomers: () => getJson<RegisteredCustomer[]>(`${API}/api/customers`, 'No se pudieron cargar los clientes.'),
