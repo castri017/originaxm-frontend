@@ -1,31 +1,39 @@
 import { useState } from 'react';
 import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import AccessoriesCard from './AccessoriesCard';
 import { carteraApi } from './api';
 import { dayOf, formatDay, money } from './format';
 import { inputClass, labelClass, parseMoney, primaryButton, secondaryButton } from './styles';
 import VerifyDeleteModal from './VerifyDeleteModal';
-import type { CashAccount, CashMovement, CreditSale } from './types';
+import type { AccessorySale, CashAccount, CashMovement, CreditSale } from './types';
 
 interface Props {
   account: CashAccount | null;
   /** Ventas y compras de la cartera, para decir qué se borra al eliminar una compra. */
   sales: CreditSale[];
+  accessorySales: AccessorySale[];
   onSaved: (account: CashAccount) => void;
-  /** Tras eliminar un movimiento desde la lista, para recargar la cartera. */
-  onRecordDeleted: (message: string) => void;
+  /** Tras registrar un accesorio o eliminar un movimiento, para recargar la cartera. */
+  onRecordsChanged: (message: string) => void;
 }
 
 const isDeletable = (m: CashMovement) =>
-  !!m.parentId && (m.kind === 'Compra' || ((m.kind === 'Abono' || m.kind === 'Interes') && !!m.recordId));
+  (m.kind === 'Accesorio' && !!m.recordId)
+  || (!!m.parentId && (m.kind === 'Compra' || ((m.kind === 'Abono' || m.kind === 'Interes') && !!m.recordId)));
 
 const KIND_NAME: Record<CashMovement['kind'], string> = {
-  Compra: 'compra', GMF: '4×1000', Abono: 'abono', Interes: 'recaudo de interés',
+  Compra: 'compra', GMF: '4×1000', Abono: 'abono', Interes: 'recaudo de interés', Accesorio: 'venta de accesorio',
+};
+
+const KIND_LABEL: Partial<Record<CashMovement['kind'], string>> = {
+  Interes: 'Interés', Accesorio: 'Venta',
 };
 
 /** Qué se borra con cada movimiento. La compra es el mismo registro que la venta: se van juntas. */
 function deleteDescription(m: CashMovement, sales: CreditSale[]): string {
   const what = `${money(Math.abs(m.amount))} del ${formatDay(m.date)} (${m.description.replace(/ · $/, '')})`;
   if (m.kind === 'Interes') return `Se eliminará el recaudo de ${what}. El préstamo vuelve a quedar con ese interés pendiente.`;
+  if (m.kind === 'Accesorio') return `Se eliminará la venta de ${what}. El saldo esperado de Nequi baja en ese valor.`;
   if (m.kind === 'Abono') return `Se eliminará el abono de ${what}. La venta vuelve a quedar con ese saldo por cobrar.`;
 
   const sale = sales.find(s => s.id === m.parentId);
@@ -101,9 +109,9 @@ function UpdateBalance({ account, onSaved }: { account: CashAccount; onSaved: (a
 
 /**
  * Cuenta Nequi: desde la fecha de corte, resta cada compra en Amazon más su 4×1000 y suma los abonos
- * que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
+ * y las ventas de accesorios que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
  */
-export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }: Props) {
+export default function NequiPanel({ account, sales, accessorySales, onSaved, onRecordsChanged }: Props) {
   const [deleting, setDeleting] = useState<CashMovement | null>(null);
   const [initial, setInitial] = useState(account ? String(account.initialBalance) : '');
   const [startDate, setStartDate] = useState(dayOf(account?.startDate) ?? '');
@@ -134,11 +142,14 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
     [`4×1000 (${(account.gmfRate * 1000).toLocaleString('es-CO')} por mil)`, -account.gmfOut, 'text-red-600'],
     ['Abonos recibidos por Nequi', account.paymentsIn, 'text-emerald-600'],
     ['Intereses de préstamos por Nequi', account.interestIn ?? 0, 'text-emerald-600'],
+    ['Ventas de accesorios', account.accessoriesIn ?? 0, 'text-emerald-600'],
   ];
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)] gap-6">
       <div className="space-y-4">
+        <AccessoriesCard accessorySales={accessorySales} startDate={account.startDate} onSaved={onRecordsChanged} />
+
         <form onSubmit={save} noValidate className="bg-white border border-gray-100 rounded-sm p-5 space-y-4 shadow-sm">
           <h3 className="text-sm font-extrabold text-black">Punto de partida</h3>
           <div>
@@ -148,7 +159,7 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
           <div>
             <label className={labelClass} htmlFor="nequi-start">Fecha de corte</label>
             <input id="nequi-start" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={inputClass} />
-            <p className="text-xs text-gray-400 mt-1">El día en que Nequi tenía ese saldo. Solo cuentan las compras y abonos desde ese día.</p>
+            <p className="text-xs text-gray-400 mt-1">El día en que Nequi tenía ese saldo. Solo cuentan los movimientos desde ese día.</p>
           </div>
           {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4" /> {error}</p>}
           <button type="submit" disabled={saving} className={`${primaryButton} w-full`}>
@@ -169,7 +180,7 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
               <dd className="font-extrabold text-black text-lg">{money(account.expectedBalance)}</dd>
             </div>
           </dl>
-          <p className="text-xs text-gray-400 mt-3">Compáralo con el saldo real de la app de Nequi. Si no cuadra, falta registrar un abono, un recaudo de interés o una compra.</p>
+          <p className="text-xs text-gray-400 mt-3">Compáralo con el saldo real de la app de Nequi. Si no cuadra, falta registrar un abono, un recaudo de interés, un accesorio o una compra.</p>
           <UpdateBalance account={account} onSaved={saved => {
             setInitial(String(saved.initialBalance));
             setStartDate(dayOf(saved.startDate) ?? '');
@@ -187,7 +198,7 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
             {account.movements.map((m, i) => (
               <li key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 sm:gap-x-3 gap-y-1 px-4 sm:px-5 py-2.5 text-sm">
                 <span className="sm:w-28 shrink-0 text-xs text-gray-500">{formatDay(m.date)}</span>
-                <span className="w-16 shrink-0 text-xs font-bold text-gray-500 uppercase">{m.kind === 'Interes' ? 'Interés' : m.kind}</span>
+                <span className="w-16 shrink-0 text-xs font-bold text-gray-500 uppercase">{KIND_LABEL[m.kind] ?? m.kind}</span>
                 <span title={m.description} className="order-last basis-full sm:order-none sm:basis-0 sm:flex-1 min-w-0 truncate text-gray-700">{m.description}</span>
                 <span className={`ml-auto shrink-0 font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(m.amount)}</span>
                 <span className="w-10 shrink-0 flex justify-end">
@@ -213,10 +224,12 @@ export default function NequiPanel({ account, sales, onSaved, onRecordDeleted }:
           onConfirm={async code => {
             if (deleting.kind === 'Compra') await carteraApi.deleteSale(deleting.parentId!, code);
             else if (deleting.kind === 'Interes') await carteraApi.deleteLoanPayment(deleting.parentId!, deleting.recordId!, code);
+            else if (deleting.kind === 'Accesorio') await carteraApi.deleteAccessorySale(deleting.recordId!, code);
             else await carteraApi.deletePayment(deleting.parentId!, deleting.recordId!, code);
             const amount = money(Math.abs(deleting.amount));
             setDeleting(null);
-            onRecordDeleted(deleting.kind === 'Compra' ? `Compra de ${amount} eliminada.`
+            onRecordsChanged(deleting.kind === 'Compra' ? `Compra de ${amount} eliminada.`
+              : deleting.kind === 'Accesorio' ? `Venta de ${amount} eliminada.`
               : `${deleting.kind === 'Interes' ? 'Recaudo' : 'Abono'} de ${amount} eliminado.`);
           }}
           onClose={() => setDeleting(null)}
