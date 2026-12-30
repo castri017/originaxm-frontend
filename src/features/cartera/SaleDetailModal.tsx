@@ -88,6 +88,7 @@ export default function SaleDetailModal({ sale, onClose, onEdit, onSell, onChang
           <div><dt className={labelClass}>Abonado</dt><dd>{money(sale.amountPaid)}</dd></div>
           <div><dt className={labelClass}>Saldo</dt><dd className={`font-extrabold ${sale.balance > 0 ? 'text-red-600' : 'text-gray-900'}`}>{money(sale.balance)}</dd></div>
           <div><dt className={labelClass}>Vence</dt><dd>{formatDay(sale.dueDate)}</dd></div>
+          {!!sale.sistecreditoFee && <div><dt className={labelClass}>Comisión Sistecrédito</dt><dd className="text-red-500">−{money(sale.sistecreditoFee)}<br /><span className="text-xs text-gray-400">2 %, ya descontada del saldo</span></dd></div>}
           {sale.notes && <div className="col-span-2 sm:col-span-4"><dt className={labelClass}>Notas</dt><dd className="text-gray-600">{sale.notes}</dd></div>}
         </dl>
 

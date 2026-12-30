@@ -42,6 +42,8 @@ export interface CreditSale {
   balance: number;
   isPaid: boolean;
   paymentCount: number;
+  /** Comisión de Sistecrédito (2 %), ya descontada del saldo y de la ganancia. */
+  sistecreditoFee?: number;
 }
 
 export interface CreditSaleDetail extends CreditSale {
