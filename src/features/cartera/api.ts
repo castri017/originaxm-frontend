@@ -76,6 +76,10 @@ export const carteraApi = {
     sendJson<Loan>(`${LOANS}/${loanId}/payments`, 'POST', input, 'No se pudo registrar el recaudo.'),
   deleteLoanPayment: (loanId: string, paymentId: string, code: string) =>
     sendJson<void>(`${LOANS}/${loanId}/payments/${paymentId}`, 'DELETE', undefined, 'No se pudo eliminar el recaudo.', { 'X-Verification-Code': code }),
+  addLoanCapitalPayment: (loanId: string, input: { amount: number; paymentDate: string }) =>
+    sendJson<Loan>(`${LOANS}/${loanId}/capital-payments`, 'POST', input, 'No se pudo registrar el pago.'),
+  deleteLoanCapitalPayment: (loanId: string, paymentId: string, code: string) =>
+    sendJson<void>(`${LOANS}/${loanId}/capital-payments/${paymentId}`, 'DELETE', undefined, 'No se pudo eliminar el pago.', { 'X-Verification-Code': code }),
 
   expenses: () => getJson<CreditExpense[]>(EXPENSES, 'No se pudieron cargar los gastos.'),
   createExpense: (input: ExpenseInput) => sendJson<CreditExpense>(EXPENSES, 'POST', input, 'No se pudo registrar el gasto.'),

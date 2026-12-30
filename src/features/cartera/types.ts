@@ -91,12 +91,12 @@ export interface CreditCustomer {
 
 export interface CashMovement {
   date: string;
-  kind: 'Compra' | 'GMF' | 'Abono' | 'Interes' | 'Accesorio';
+  kind: 'Compra' | 'GMF' | 'Abono' | 'Interes' | 'Capital' | 'Accesorio';
   description: string;
   amount: number;
-  /** Abono, recaudo o venta de accesorio que produjo el movimiento (para eliminarlo). Vacío en compras y 4×1000. */
+  /** Abono, recaudo, pago de préstamo o venta de accesorio que produjo el movimiento (para eliminarlo). Vacío en compras y 4×1000. */
   recordId?: string | null;
-  /** Venta (abonos, compras, 4×1000) o préstamo (intereses) al que pertenece. */
+  /** Venta (abonos, compras, 4×1000) o préstamo (intereses y pagos) al que pertenece. */
   parentId?: string | null;
 }
 
@@ -109,6 +109,8 @@ export interface CashAccount {
   gmfOut: number;
   paymentsIn: number;
   interestIn: number;
+  /** Pagos del dinero prestado. */
+  loanCapitalIn?: number;
   /** Ventas de accesorios (gomas, etc.). */
   accessoriesIn: number;
   expectedBalance: number;
@@ -227,6 +229,14 @@ export interface LoanInterestPayment {
   notes: string | null;
 }
 
+/** Pago del dinero prestado (no del interés). Siempre entra por Nequi. */
+export interface LoanCapitalPayment {
+  id: string;
+  loanId: string;
+  amount: number;
+  paymentDate: string;
+}
+
 export interface Loan {
   id: string;
   borrowerName: string;
@@ -243,6 +253,10 @@ export interface Loan {
   nextCollectionDate: string | null;
   status: LoanStatus;
   payments: LoanInterestPayment[];
+  /** Lo que ya pagaron del dinero prestado y lo que falta. Opcionales mientras se actualiza la API. */
+  capitalPaid?: number;
+  outstandingPrincipal?: number;
+  capitalPayments?: LoanCapitalPayment[];
 }
 
 export interface LoanInput {

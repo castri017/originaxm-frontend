@@ -193,7 +193,7 @@ export default function CarteraAdmin() {
           <StatCard label="Cartera vencida" value={money(stats.overdueBalance)}
             hint={`${stats.customersOverdue} cliente${stats.customersOverdue !== 1 ? 's' : ''} · ${stats.overdueCount} venta${stats.overdueCount !== 1 ? 's' : ''}`} tone={stats.overdueBalance > 0 ? 'danger' : 'default'} />
           <StatCard label="Sistecrédito por recibir" value={money(stats.sistecreditoPending)} hint="Desembolsa a 60 días, ya sin su comisión del 2%" />
-          <StatCard label="Saldo Nequi esperado" value={money(nequi?.expectedBalance ?? 0)} hint="Con compras, 4×1000, abonos, intereses y accesorios" />
+          <StatCard label="Saldo Nequi esperado" value={money(nequi?.expectedBalance ?? 0)} hint="Con compras, 4×1000, abonos, préstamos y accesorios" />
           <StatCard label="Venta de accesorios" value={money(nequi?.accessoriesIn ?? 0)} hint="Gomas y otros · ya sumado en Nequi" tone="success" />
           <StatCard label="Saldo dLocal Go" value={money(dlocalBalance)}
             hint={`Ventas en línea ${money(dlocal?.chargedIn ?? 0)} − comisiones ${money(dlocal?.feesOut ?? 0)}`} />
@@ -202,7 +202,7 @@ export default function CarteraAdmin() {
             hint={`Costo ${money(stats.inventoryCost)} · venta ${money(stats.inventoryExpectedSale)}`} />
           <StatCard label="Bonos Amazon pendientes" value={money(stats.pendingVouchers)} hint="Por devoluciones" />
           <StatCard label="Comprado en Amazon" value={money(stats.totalPurchased)} hint={`${sales.length} registro${sales.length !== 1 ? 's' : ''}`} />
-          <StatCard label="Prestado" value={money(loansSummary?.totalLent ?? 0)}
+          <StatCard label="Prestado por cobrar" value={money(loansSummary?.totalLent ?? 0)}
             hint={`${loansSummary?.activeCount ?? 0} préstamo${loansSummary?.activeCount !== 1 ? 's' : ''} · ${money(loansSummary?.expectedMonthlyInterest ?? 0)} de interés al mes`} />
           <StatCard label="Intereses recaudados" value={money(interestCollected)}
             hint={loansSummary?.interestPending ? `Pendiente por recaudar: ${money(loansSummary.interestPending)}` : 'Sin intereses pendientes'} tone="success" />
@@ -412,7 +412,7 @@ export default function CarteraAdmin() {
         </div>
       )}
 
-      {tab === 'prestamos' && <LoansPanel loans={loans} onChanged={message => { if (message) flash(message); reload(); }} />}
+      {tab === 'prestamos' && <LoansPanel loans={loans} nequiStartDate={nequi?.startDate ?? null} onChanged={message => { if (message) flash(message); reload(); }} />}
 
       {tab === 'gastos' && <ExpensesPanel expenses={expenses} onChanged={message => { if (message) flash(message); reload(); }} />}
 
