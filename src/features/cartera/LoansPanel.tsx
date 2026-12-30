@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, Edit, HandCoins, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit, HandCoins, Loader2, Plus, Trash2 } from 'lucide-react';
 import { carteraApi } from './api';
 import { dayOf, formatDay, money, todayInColombia } from './format';
 import { inputClass, labelClass, parseMoney, PAYMENT_METHODS, primaryButton, secondaryButton } from './styles';
@@ -17,7 +17,7 @@ interface Props {
 const LOAN_STATUS: Record<LoanStatus, { label: string; className: string }> = {
   AlDia:   { label: 'Al día',  className: 'bg-blue-50 text-blue-700 border-blue-100' },
   EnMora:  { label: 'En mora', className: 'bg-red-50 text-red-700 border-red-200' },
-  Saldado: { label: 'Saldado', className: 'bg-gray-100 text-gray-600 border-gray-200' },
+  Saldado: { label: 'Finalizado', className: 'bg-gray-100 text-gray-600 border-gray-200' },
 };
 
 function LoanStatusBadge({ status }: { status: LoanStatus }) {
@@ -102,9 +102,9 @@ function LoanFormModal({ loan, onClose, onSaved }: { loan: Loan | null; onClose:
         </div>
         {loan && (
           <div>
-            <label className={labelClass} htmlFor="loan-paidoff">Capital devuelto el</label>
+            <label className={labelClass} htmlFor="loan-paidoff">Finalizado el</label>
             <input id="loan-paidoff" type="date" value={paidOff} onChange={e => setPaidOff(e.target.value)} className={inputClass} />
-            <p className="text-xs text-gray-400 mt-1">Pon la fecha cuando te devuelvan el capital: el préstamo queda saldado y deja de causar intereses. Esto no suma a Nequi: si el dinero entró por Nequi, usa mejor «Registrar pago».</p>
+            <p className="text-xs text-gray-400 mt-1">Cierra el préstamo: deja de causar intereses y no queda nada pendiente. Bórrala para reabrirlo. Esto no suma a Nequi: si el dinero entró por Nequi, usa mejor «Registrar pago».</p>
           </div>
         )}
         {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4" /> {error}</p>}
@@ -175,6 +175,42 @@ function CapitalPaymentForm({ loan, nequiStartDate, onSaved }: { loan: Loan; neq
   );
 }
 
+/** Cierra el préstamo con lo acordado: lo que falte por cobrar deja de contar como pendiente. */
+function FinishLoanModal({ loan, onClose, onConfirm }: { loan: Loan; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const capital = outstandingOf(loan);
+
+  const confirm = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo finalizar el préstamo.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Finalizar préstamo" onClose={onClose} busy={busy}>
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600">El préstamo a {loan.borrowerName} queda finalizado hoy, no cobra más intereses y no aparece en mora. Los pagos registrados no cambian y puedes reabrirlo después.</p>
+        {loan.interestPending > 0 && <p className="text-sm text-gray-600">No se cobrarán <b>{money(loan.interestPending)}</b> de interés pendiente.</p>}
+        {capital > 0 && (
+          <p className="flex items-start gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>Aún deben <b>{money(capital)}</b> del dinero prestado. Dejará de contar como deuda y no se suma a Nequi. Si ya te lo pagaron, cancela y usa «Registrar pago».</span></p>
+        )}
+        {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4 flex-shrink-0" /> {error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} disabled={busy} className={secondaryButton}>Cancelar</button>
+          <button type="button" onClick={confirm} disabled={busy} className={primaryButton}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Finalizar</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
   loan: Loan; nequiStartDate: string | null; onClose: () => void; onEdit: () => void; onChanged: (loan: Loan | null, message?: string) => void;
 }) {
@@ -184,6 +220,9 @@ function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'loan' } | { kind: 'payment'; payment: LoanInterestPayment } | { kind: 'capital'; payment: LoanCapitalPayment } | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const finished = !!loan.paidOffDate;
+  const interestPending = finished ? 0 : loan.interestPending;
   const capitalPayments = loan.capitalPayments ?? [];
   const capitalPaid = loan.capitalPaid ?? 0;
 
@@ -199,6 +238,29 @@ function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
       onChanged(updated, `Recaudo de ${money(value)} registrado.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar el recaudo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setPaidOffDate = (paidOffDate: string | null) => carteraApi.updateLoan(loan.id, {
+    borrowerName: loan.borrowerName, principal: loan.principal, monthlyRatePercent: loan.monthlyRatePercent,
+    loanDate: dayOf(loan.loanDate)!, collectionDay: loan.collectionDay, paidOffDate, notes: loan.notes,
+  });
+
+  const finish = async () => {
+    const updated = await setPaidOffDate(todayInColombia());
+    setFinishing(false);
+    onChanged(updated, 'Préstamo finalizado.');
+  };
+
+  const reopen = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onChanged(await setPaidOffDate(null), 'Préstamo reabierto.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo reabrir el préstamo.');
     } finally {
       setBusy(false);
     }
@@ -232,9 +294,9 @@ function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
           <div><dt className={labelClass}>Prestado</dt><dd className="font-semibold">{money(loan.principal)}</dd><dd className="text-xs text-gray-400">{formatDay(loan.loanDate)}</dd>
             {capitalPaid > 0 && <dd className="text-xs text-gray-500">Pagó {money(capitalPaid)} · <b>debe {money(outstandingOf(loan))}</b></dd>}</div>
           <div><dt className={labelClass}>Interés</dt><dd>{loan.monthlyRatePercent.toLocaleString('es-CO')} % mensual</dd><dd className="text-xs text-gray-400">{money(loan.monthlyInterest)} cada día {loan.collectionDay}</dd></div>
-          <div><dt className={labelClass}>Interés recaudado</dt><dd className="text-emerald-600 font-semibold">{money(loan.interestCollected)}</dd><dd className="text-xs text-gray-400">de {money(loan.interestDue)} causado</dd></div>
-          <div><dt className={labelClass}>Interés pendiente</dt><dd className={`font-extrabold ${loan.interestPending > 0 ? 'text-red-600' : ''}`}>{money(loan.interestPending)}</dd>
-            <dd className="text-xs text-gray-400">{loan.paidOffDate ? `Saldado el ${formatDay(loan.paidOffDate)}` : loan.nextCollectionDate ? `Próximo cobro: ${formatDay(loan.nextCollectionDate)}` : 'Capital pagado'}</dd></div>
+          <div><dt className={labelClass}>Interés recaudado</dt><dd className="text-emerald-600 font-semibold">{money(loan.interestCollected)}</dd>{!finished && <dd className="text-xs text-gray-400">de {money(loan.interestDue)} causado</dd>}</div>
+          <div><dt className={labelClass}>Interés pendiente</dt><dd className={`font-extrabold ${interestPending > 0 ? 'text-red-600' : ''}`}>{money(interestPending)}</dd>
+            <dd className="text-xs text-gray-400">{loan.paidOffDate ? `Finalizado el ${formatDay(loan.paidOffDate)}` : loan.nextCollectionDate ? `Próximo cobro: ${formatDay(loan.nextCollectionDate)}` : 'Capital pagado'}</dd></div>
         </dl>
 
         {capitalPayments.length > 0 && (
@@ -273,7 +335,7 @@ function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
           )}
         </section>
 
-        <form onSubmit={addPayment} noValidate className="border border-gray-100 rounded-sm p-4 space-y-3 bg-gray-50/50">
+        {!finished && <form onSubmit={addPayment} noValidate className="border border-gray-100 rounded-sm p-4 space-y-3 bg-gray-50/50">
           <h3 className="text-sm font-extrabold text-black">Registrar recaudo de interés</h3>
           <div className="grid grid-cols-3 gap-3">
             <div>
@@ -294,17 +356,24 @@ function LoanDetailModal({ loan, nequiStartDate, onClose, onEdit, onChanged }: {
           <div className="flex justify-end">
             <button type="submit" disabled={busy} className={primaryButton}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Registrar recaudo</button>
           </div>
-        </form>
+        </form>}
 
         {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertCircle className="w-4 h-4" /> {error}</p>}
 
-        <div className="flex justify-between pt-2 border-t border-gray-100">
+        <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-gray-100">
           <button onClick={() => setPendingDelete({ kind: 'loan' })} disabled={busy} className={`${secondaryButton} text-red-600 hover:bg-red-50`}>
             <Trash2 className="w-3.5 h-3.5" /> Eliminar
           </button>
-          <button onClick={onEdit} disabled={busy} className={secondaryButton}><Edit className="w-3.5 h-3.5" /> Editar préstamo</button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={onEdit} disabled={busy} className={secondaryButton}><Edit className="w-3.5 h-3.5" /> Editar préstamo</button>
+            {finished
+              ? <button onClick={reopen} disabled={busy} className={secondaryButton}>Reabrir préstamo</button>
+              : <button onClick={() => setFinishing(true)} disabled={busy} className={secondaryButton}><CheckCircle2 className="w-3.5 h-3.5" /> Finalizar préstamo</button>}
+          </div>
         </div>
       </div>
+
+      {finishing && <FinishLoanModal loan={loan} onClose={() => setFinishing(false)} onConfirm={finish} />}
 
       {pendingDelete && (
         <VerifyDeleteModal
@@ -359,7 +428,7 @@ export default function LoansPanel({ loans, nequiStartDate, onChanged }: Props) 
                   <td className="px-4 py-2.5 text-right"><p className="font-semibold">{money(l.principal)}</p>{(l.capitalPaid ?? 0) > 0 && <p className="text-xs text-gray-400">debe {money(outstandingOf(l))}</p>}</td>
                   <td className="px-4 py-2.5"><p>{l.monthlyRatePercent.toLocaleString('es-CO')} % · {money(l.monthlyInterest)}</p><p className="text-xs text-gray-400">cada día {l.collectionDay}</p></td>
                   <td className="px-4 py-2.5 text-right text-emerald-600">{money(l.interestCollected)}</td>
-                  <td className={`px-4 py-2.5 text-right font-bold ${l.interestPending > 0 ? 'text-red-600' : 'text-gray-300'}`}>{money(l.interestPending)}</td>
+                  <td className={`px-4 py-2.5 text-right font-bold ${!l.paidOffDate && l.interestPending > 0 ? 'text-red-600' : 'text-gray-300'}`}>{money(l.paidOffDate ? 0 : l.interestPending)}</td>
                   <td className="px-4 py-2.5"><LoanStatusBadge status={l.status} /></td>
                   <td className="px-4 py-2.5 text-xs text-gray-500">{formatDay(l.nextCollectionDate)}</td>
                 </tr>
