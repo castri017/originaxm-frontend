@@ -89,10 +89,10 @@ export interface CreditCustomer {
 
 export interface CashMovement {
   date: string;
-  kind: 'Compra' | 'GMF' | 'Abono' | 'Interes';
+  kind: 'Compra' | 'GMF' | 'Abono' | 'Interes' | 'Accesorio';
   description: string;
   amount: number;
-  /** Abono o recaudo que produjo el movimiento (para eliminarlo). Vacío en compras y 4×1000. */
+  /** Abono, recaudo o venta de accesorio que produjo el movimiento (para eliminarlo). Vacío en compras y 4×1000. */
   recordId?: string | null;
   /** Venta (abonos, compras, 4×1000) o préstamo (intereses) al que pertenece. */
   parentId?: string | null;
@@ -107,8 +107,27 @@ export interface CashAccount {
   gmfOut: number;
   paymentsIn: number;
   interestIn: number;
+  /** Ventas de accesorios (gomas, etc.). */
+  accessoriesIn: number;
   expectedBalance: number;
   movements: CashMovement[];
+}
+
+/** Venta de un accesorio que no está en el catálogo (gomas, etc.), cobrada por Nequi. */
+export interface AccessorySale {
+  id: string;
+  itemName: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  saleDate: string;
+}
+
+export interface AccessorySaleInput {
+  itemName: string;
+  quantity: number;
+  unitPrice: number;
+  saleDate: string;
 }
 
 export interface GatewayMovement {

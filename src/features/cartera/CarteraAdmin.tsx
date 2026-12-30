@@ -16,7 +16,7 @@ import { inputClass, primaryButton, SALE_TYPE_LABEL, secondaryButton } from './s
 import { ProductThumb, StatCard, StatusBadge } from './ui';
 import VerifyDeleteModal from './VerifyDeleteModal';
 import type {
-  CashAccount, CatalogProductOption, GatewayAccount, CreditCustomer, CreditExpense, CreditSale, CreditSaleDetail, CreditStats, Loan,
+  AccessorySale, CashAccount, CatalogProductOption, GatewayAccount, CreditCustomer, CreditExpense, CreditSale, CreditSaleDetail, CreditStats, Loan,
   LoansSummary, RegisteredCustomer, SaleStatus,
 } from './types';
 
@@ -62,6 +62,7 @@ export default function CarteraAdmin() {
   const [loans, setLoans] = useState<Loan[]>([]);
   const [loansSummary, setLoansSummary] = useState<LoansSummary | null>(null);
   const [expenses, setExpenses] = useState<CreditExpense[]>([]);
+  const [accessorySales, setAccessorySales] = useState<AccessorySale[]>([]);
   const [products, setProducts] = useState<CatalogProductOption[]>([]);
   const [registered, setRegistered] = useState<RegisteredCustomer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,8 @@ export default function CarteraAdmin() {
 
   const reload = useCallback(async () => {
     setError('');
+    // Aparte: si falla, el resto de la cartera carga igual y el saldo de Nequi sigue siendo el de la API.
+    carteraApi.accessorySales().then(setAccessorySales).catch(() => setAccessorySales([]));
     try {
       const [s, list, c, n, d, l, ls, ex] = await Promise.all([
         carteraApi.stats(), carteraApi.sales(), carteraApi.customers(), carteraApi.nequi(), carteraApi.dlocal(),
@@ -190,7 +193,8 @@ export default function CarteraAdmin() {
           <StatCard label="Cartera vencida" value={money(stats.overdueBalance)}
             hint={`${stats.customersOverdue} cliente${stats.customersOverdue !== 1 ? 's' : ''} · ${stats.overdueCount} venta${stats.overdueCount !== 1 ? 's' : ''}`} tone={stats.overdueBalance > 0 ? 'danger' : 'default'} />
           <StatCard label="Sistecrédito por recibir" value={money(stats.sistecreditoPending)} hint="Desembolsa a 60 días" />
-          <StatCard label="Saldo Nequi esperado" value={money(nequi?.expectedBalance ?? 0)} hint="Con compras, 4×1000, abonos e intereses" />
+          <StatCard label="Saldo Nequi esperado" value={money(nequi?.expectedBalance ?? 0)} hint="Con compras, 4×1000, abonos, intereses y accesorios" />
+          <StatCard label="Venta de accesorios" value={money(nequi?.accessoriesIn ?? 0)} hint="Gomas y otros · ya sumado en Nequi" tone="success" />
           <StatCard label="Saldo dLocal Go" value={money(dlocalBalance)}
             hint={`Ventas en línea ${money(dlocal?.chargedIn ?? 0)} − comisiones ${money(dlocal?.feesOut ?? 0)}`} />
           <StatCard label="Ganancia de lo vendido" value={money(stats.expectedProfit)} hint={`Cobrado: ${money(stats.totalCollected)}`} tone="success" />
@@ -414,8 +418,8 @@ export default function CarteraAdmin() {
 
       {tab === 'dlocal' && <DLocalPanel key={dlocal ? 'loaded' : 'loading'} account={dlocal} onSaved={a => { setDlocal(a); flash('Cuenta dLocal Go actualizada.'); }} />}
 
-      {tab === 'nequi' && <NequiPanel key={nequi ? 'loaded' : 'loading'} account={nequi} sales={sales} onSaved={a => { setNequi(a); flash('Cuenta Nequi actualizada.'); }}
-        onRecordDeleted={message => { flash(message); reload(); }} />}
+      {tab === 'nequi' && <NequiPanel key={nequi ? 'loaded' : 'loading'} account={nequi} sales={sales} accessorySales={accessorySales} onSaved={a => { setNequi(a); flash('Cuenta Nequi actualizada.'); }}
+        onRecordsChanged={message => { flash(message); reload(); }} />}
 
       {tab === 'importar' && (
         <ImportPanel products={products} existingSales={sales.length}
