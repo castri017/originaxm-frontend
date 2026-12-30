@@ -19,20 +19,21 @@ interface Props {
 
 const isDeletable = (m: CashMovement) =>
   (m.kind === 'Accesorio' && !!m.recordId)
-  || (!!m.parentId && (m.kind === 'Compra' || ((m.kind === 'Abono' || m.kind === 'Interes') && !!m.recordId)));
+  || (!!m.parentId && (m.kind === 'Compra' || ((m.kind === 'Abono' || m.kind === 'Interes' || m.kind === 'Capital') && !!m.recordId)));
 
 const KIND_NAME: Record<CashMovement['kind'], string> = {
-  Compra: 'compra', GMF: '4×1000', Abono: 'abono', Interes: 'recaudo de interés', Accesorio: 'venta de accesorio',
+  Compra: 'compra', GMF: '4×1000', Abono: 'abono', Interes: 'recaudo de interés', Capital: 'pago de préstamo', Accesorio: 'venta de accesorio',
 };
 
 const KIND_LABEL: Partial<Record<CashMovement['kind'], string>> = {
-  Interes: 'Interés', Accesorio: 'Venta',
+  Interes: 'Interés', Capital: 'Pago', Accesorio: 'Venta',
 };
 
 /** Qué se borra con cada movimiento. La compra es el mismo registro que la venta: se van juntas. */
 function deleteDescription(m: CashMovement, sales: CreditSale[]): string {
   const what = `${money(Math.abs(m.amount))} del ${formatDay(m.date)} (${m.description.replace(/ · $/, '')})`;
   if (m.kind === 'Interes') return `Se eliminará el recaudo de ${what}. El préstamo vuelve a quedar con ese interés pendiente.`;
+  if (m.kind === 'Capital') return `Se eliminará el pago de ${what}. El préstamo vuelve a deber ese valor y el saldo esperado de Nequi baja.`;
   if (m.kind === 'Accesorio') return `Se eliminará la venta de ${what}. El saldo esperado de Nequi baja en ese valor.`;
   if (m.kind === 'Abono') return `Se eliminará el abono de ${what}. La venta vuelve a quedar con ese saldo por cobrar.`;
 
@@ -108,8 +109,8 @@ function UpdateBalance({ account, onSaved }: { account: CashAccount; onSaved: (a
 }
 
 /**
- * Cuenta Nequi: desde la fecha de corte, resta cada compra en Amazon más su 4×1000 y suma los abonos
- * y las ventas de accesorios que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
+ * Cuenta Nequi: desde la fecha de corte, resta cada compra en Amazon más su 4×1000 y suma los abonos,
+ * los intereses y pagos de préstamos y las ventas de accesorios que entraron por Nequi. Lo anterior a la fecha de corte ya está en el saldo inicial.
  */
 export default function NequiPanel({ account, sales, accessorySales, onSaved, onRecordsChanged }: Props) {
   const [deleting, setDeleting] = useState<CashMovement | null>(null);
@@ -142,6 +143,7 @@ export default function NequiPanel({ account, sales, accessorySales, onSaved, on
     [`4×1000 (${(account.gmfRate * 1000).toLocaleString('es-CO')} por mil)`, -account.gmfOut, 'text-red-600'],
     ['Abonos recibidos por Nequi', account.paymentsIn, 'text-emerald-600'],
     ['Intereses de préstamos por Nequi', account.interestIn ?? 0, 'text-emerald-600'],
+    ['Pagos de préstamos', account.loanCapitalIn ?? 0, 'text-emerald-600'],
     ['Ventas de accesorios', account.accessoriesIn ?? 0, 'text-emerald-600'],
   ];
 
@@ -180,7 +182,7 @@ export default function NequiPanel({ account, sales, accessorySales, onSaved, on
               <dd className="font-extrabold text-black text-lg">{money(account.expectedBalance)}</dd>
             </div>
           </dl>
-          <p className="text-xs text-gray-400 mt-3">Compáralo con el saldo real de la app de Nequi. Si no cuadra, falta registrar un abono, un recaudo de interés, un accesorio o una compra.</p>
+          <p className="text-xs text-gray-400 mt-3">Compáralo con el saldo real de la app de Nequi. Si no cuadra, falta registrar un abono, un recaudo de interés, un pago de préstamo, un accesorio o una compra.</p>
           <UpdateBalance account={account} onSaved={saved => {
             setInitial(String(saved.initialBalance));
             setStartDate(dayOf(saved.startDate) ?? '');
@@ -224,13 +226,14 @@ export default function NequiPanel({ account, sales, accessorySales, onSaved, on
           onConfirm={async code => {
             if (deleting.kind === 'Compra') await carteraApi.deleteSale(deleting.parentId!, code);
             else if (deleting.kind === 'Interes') await carteraApi.deleteLoanPayment(deleting.parentId!, deleting.recordId!, code);
+            else if (deleting.kind === 'Capital') await carteraApi.deleteLoanCapitalPayment(deleting.parentId!, deleting.recordId!, code);
             else if (deleting.kind === 'Accesorio') await carteraApi.deleteAccessorySale(deleting.recordId!, code);
             else await carteraApi.deletePayment(deleting.parentId!, deleting.recordId!, code);
             const amount = money(Math.abs(deleting.amount));
             setDeleting(null);
             onRecordsChanged(deleting.kind === 'Compra' ? `Compra de ${amount} eliminada.`
               : deleting.kind === 'Accesorio' ? `Venta de ${amount} eliminada.`
-              : `${deleting.kind === 'Interes' ? 'Recaudo' : 'Abono'} de ${amount} eliminado.`);
+              : `${deleting.kind === 'Interes' ? 'Recaudo' : deleting.kind === 'Capital' ? 'Pago' : 'Abono'} de ${amount} eliminado.`);
           }}
           onClose={() => setDeleting(null)}
         />
