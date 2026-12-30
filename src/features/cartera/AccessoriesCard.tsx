@@ -16,9 +16,11 @@ interface Props {
 const DEFAULT_ITEM = 'Gomas';
 const OTHER = '__otro__';
 
+const onlyDigits = (text: string) => text.replace(/\D/g, '');
+
 /**
  * Accesorios que no están en el catálogo (gomas, etc.) y se cobran por Nequi: se elige cuál se vendió
- * y el valor entra al saldo esperado. Los que ya se han vendido quedan en la lista con su último precio.
+ * y el valor entra al saldo esperado. Los que ya se han vendido quedan en la lista con su último precio como guía.
  */
 export default function AccessoriesCard({ accessorySales, startDate, onSaved }: Props) {
   const cutoff = dayOf(startDate) ?? '';
@@ -48,7 +50,7 @@ export default function AccessoriesCard({ accessorySales, startDate, onSaved }: 
   const [chosen, setChosen] = useState('');
   const [newName, setNewName] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [typedPrice, setTypedPrice] = useState<string | null>(null);   // null = el último precio del accesorio
+  const [price, setPrice] = useState('');
   const [date, setDate] = useState(todayInColombia());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +58,7 @@ export default function AccessoriesCard({ accessorySales, startDate, onSaved }: 
   // Si se eliminó la última venta del accesorio elegido, ya no está en la lista: se vuelve al primero.
   const selected = chosen === OTHER || items.includes(chosen) ? chosen : items[0];
   const isNew = selected === OTHER;
-  const price = typedPrice ?? String(lastPrices.get(selected) ?? '');
+  const lastPrice = lastPrices.get(selected);
   const units = parseMoney(quantity);
   const total = units * parseMoney(price);
 
@@ -78,7 +80,7 @@ export default function AccessoriesCard({ accessorySales, startDate, onSaved }: 
       setChosen(saved.itemName);
       setNewName('');
       setQuantity('1');
-      setTypedPrice(null);
+      setPrice('');
       setDate(todayInColombia());
       onSaved(`${saved.itemName}: ${money(saved.total)} sumados a Nequi.`);
     } catch (err) {
@@ -96,7 +98,7 @@ export default function AccessoriesCard({ accessorySales, startDate, onSaved }: 
       <form onSubmit={handleSubmit} noValidate className="space-y-4 mt-4">
         <div>
           <label className={labelClass} htmlFor="acc-item">Accesorio</label>
-          <select id="acc-item" value={selected} onChange={e => { setChosen(e.target.value); setTypedPrice(null); }} className={`${inputClass} bg-white`}>
+          <select id="acc-item" value={selected} onChange={e => { setChosen(e.target.value); setPrice(''); }} className={`${inputClass} bg-white`}>
             {items.map(name => <option key={name} value={name}>{name}</option>)}
             <option value={OTHER}>Otro accesorio…</option>
           </select>
@@ -111,11 +113,12 @@ export default function AccessoriesCard({ accessorySales, startDate, onSaved }: 
         <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3">
           <div>
             <label className={labelClass} htmlFor="acc-quantity">Cantidad</label>
-            <input id="acc-quantity" inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} className={inputClass} autoComplete="off" />
+            <input id="acc-quantity" inputMode="numeric" value={quantity} onChange={e => setQuantity(onlyDigits(e.target.value))} className={inputClass} autoComplete="off" />
           </div>
           <div>
             <label className={labelClass} htmlFor="acc-price">Valor de cada una</label>
-            <input id="acc-price" inputMode="numeric" value={price} onChange={e => setTypedPrice(e.target.value)} className={inputClass} autoComplete="off" />
+            <input id="acc-price" inputMode="numeric" value={price} onChange={e => setPrice(onlyDigits(e.target.value))} className={inputClass}
+              placeholder={lastPrice ? `Último: ${money(lastPrice)}` : undefined} autoComplete="off" />
           </div>
         </div>
         <div>
