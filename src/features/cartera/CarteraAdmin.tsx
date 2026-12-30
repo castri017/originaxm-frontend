@@ -189,7 +189,7 @@ export default function CarteraAdmin() {
             hint={`${stats.customersWithBalance} cliente${stats.customersWithBalance !== 1 ? 's' : ''} · ${stats.pendingCount} venta${stats.pendingCount !== 1 ? 's' : ''}`} tone="warning" />
           <StatCard label="Cartera vencida" value={money(stats.overdueBalance)}
             hint={`${stats.customersOverdue} cliente${stats.customersOverdue !== 1 ? 's' : ''} · ${stats.overdueCount} venta${stats.overdueCount !== 1 ? 's' : ''}`} tone={stats.overdueBalance > 0 ? 'danger' : 'default'} />
-          <StatCard label="Sistecrédito por recibir" value={money(stats.sistecreditoPending)} hint="Desembolsa a 60 días, ya sin su comisión del 2 %" />
+          <StatCard label="Sistecrédito por recibir" value={money(stats.sistecreditoPending)} hint="Desembolsa a 60 días, ya sin su comisión del 2%" />
           <StatCard label="Saldo Nequi esperado" value={money(nequi?.expectedBalance ?? 0)} hint="Con compras, 4×1000, abonos e intereses" />
           <StatCard label="Saldo dLocal Go" value={money(dlocalBalance)}
             hint={`Ventas en línea ${money(dlocal?.chargedIn ?? 0)} − comisiones ${money(dlocal?.feesOut ?? 0)}`} />
