@@ -5,7 +5,7 @@ import { dayOf, formatDay, money, normalize, todayInColombia } from './format';
 import NewCustomerPanel from './NewCustomerPanel';
 import ProductField from './ProductField';
 import { inputClass, labelClass, parseMoney } from './styles';
-import { unsoldOf } from './stock';
+import { availableProducts, unsoldOf } from './stock';
 import { Modal } from './ui';
 import type { CatalogProductOption, CreditSale, RegisteredCustomer } from './types';
 
@@ -39,6 +39,7 @@ export default function NewSaleModal({ unsold, products, registeredCustomers, kn
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const available = useMemo(() => availableProducts(unsold, products), [unsold, products]);
   // Termos de este producto que ya se compraron, del más antiguo al más reciente. Por defecto se vende el primero.
   const inStock = useMemo(() => unsoldOf(unsold, product, productText), [unsold, product, productText]);
   const stock = stockChoice === 'new' ? null : inStock.find(s => s.id === stockChoice) ?? inStock[0] ?? null;
@@ -105,7 +106,7 @@ export default function NewSaleModal({ unsold, products, registeredCustomers, kn
   return (
     <Modal title="Nueva Venta a Crédito" onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <ProductField products={products} selected={product} text={productText}
+        <ProductField products={products} selected={product} text={productText} available={available}
           onSelect={p => { setProduct(p); setProductText(''); setStockChoice(null); }}
           onTextChange={text => { setProduct(null); setProductText(text); setStockChoice(null); }} />
 
